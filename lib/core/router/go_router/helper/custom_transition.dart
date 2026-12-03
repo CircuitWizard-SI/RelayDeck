@@ -13,15 +13,21 @@ Page<dynamic> customTransition(TransitionType transition, LocalKey pageKey, Widg
   return CustomTransitionPage<dynamic>(
     key: pageKey,
     child: child,
-    transitionDuration: const Duration(milliseconds: 150),
-    reverseTransitionDuration: const Duration(milliseconds: 100),
-    transitionsBuilder: (context, animation, _, child) => switch (transition) {
-      TransitionType.slide => SlideTransition(
-        position: Tween<Offset>(begin: const Offset(1.0, 0.0), end: Offset.zero).animate(animation),
-        textDirection: Directionality.of(context),
-        child: child,
-      ),
-      TransitionType.fade => FadeTransition(opacity: animation, child: child),
+    reverseTransitionDuration: const Duration(milliseconds: 200),
+    transitionsBuilder: (context, animation, _, child) {
+      if (MediaQuery.disableAnimationsOf(context)) return child;
+      final motion = animation.drive(CurveTween(curve: Curves.easeOutCubic));
+      return FadeTransition(
+        opacity: motion,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: transition == TransitionType.slide ? const Offset(.055, .02) : const Offset(0, .035),
+            end: Offset.zero,
+          ).animate(motion),
+          textDirection: Directionality.of(context),
+          child: child,
+        ),
+      );
     },
   );
 }

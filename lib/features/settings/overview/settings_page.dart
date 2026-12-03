@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
+import 'package:hiddify/features/home/widget/relay_surface.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/settings/notifier/config_option/config_option_notifier.dart';
 import 'package:hiddify/features/settings/notifier/reset_tunnel/reset_tunnel_notifier.dart';
@@ -56,6 +57,7 @@ class SettingsPage extends HookConsumerWidget {
     //   },
     // );
 
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
     return Scaffold(
       appBar: AppBar(
         title: Text(t.pages.settings.title),
@@ -140,65 +142,91 @@ class SettingsPage extends HookConsumerWidget {
           const Gap(8),
         ],
       ),
-      body: ListView(
-        children: [
-          // TipCard(message: t.settings.experimentalMsg),
-          SettingsSection(
-            title: t.pages.settings.general.title,
-            icon: Icons.layers_rounded,
-            namedLocation: context.namedLocation('general'),
-          ),
-          if (ref.watch(hasAnyProfileProvider).value ?? false)
-            SettingsSection(
-              title: t.pages.settings.chain.title,
-              icon: Icons.webhook_rounded,
-              subtitle: Text(t.pages.settings.chain.subtitle),
-              namedLocation: context.namedLocation('chainOptions'),
-            ),
-          SettingsSection(
-            title: t.pages.settings.routing.title,
-            icon: Icons.route_rounded,
-            namedLocation: context.namedLocation('routingOptions'),
-          ),
-          SettingsSection(
-            title: t.pages.settings.dns.title,
-            icon: Icons.dns_rounded,
-            namedLocation: context.namedLocation('dnsOptions'),
-          ),
-          SettingsSection(
-            title: t.pages.settings.inbound.title,
-            icon: Icons.input_rounded,
-            namedLocation: context.namedLocation('inboundOptions'),
-          ),
-          SettingsSection(
-            title: t.pages.settings.tlsTricks.title,
-            icon: Icons.content_cut_rounded,
-            namedLocation: context.namedLocation('tlsTricks'),
-          ),
-          if ((PlatformUtils.isIOS || PlatformUtils.isMacOS) &&
-              ref.watch(hiddifyCoreServiceProvider).core.hasVpnProfile)
-            Material(
-              child: ListTile(
-                title: Text(t.pages.settings.resetTunnel),
-                leading: const Icon(Icons.autorenew_rounded),
-                onTap: () async {
-                  await ref.read(resetTunnelNotifierProvider.notifier).run();
-                },
+      body: RelayStage(
+        maxWidth: 940,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            RelaySurface(
+              child: RelaySectionTitle(
+                icon: Icons.tune_rounded,
+                title: zh ? '?????' : 'Connection and network',
+                detail: zh ? '?????DNS???????' : 'Manage routing, DNS, inbounds and proxy chains',
               ),
             ),
-          if (Breakpoint(context).isMobile()) ...[
-            SettingsSection(
-              title: t.pages.logs.title,
-              icon: Icons.description_rounded,
-              namedLocation: context.namedLocation('logs'),
-            ),
-            SettingsSection(
-              title: t.pages.about.title,
-              icon: Icons.info_rounded,
-              namedLocation: context.namedLocation('about'),
+            const Gap(16),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth >= 660 ? (constraints.maxWidth - 12) / 2 : constraints.maxWidth;
+                return Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    for (final section in <Widget>[
+                      // TipCard(message: t.settings.experimentalMsg),
+                      SettingsSection(
+                        title: t.pages.settings.general.title,
+                        icon: Icons.layers_rounded,
+                        namedLocation: context.namedLocation('general'),
+                      ),
+                      if (ref.watch(hasAnyProfileProvider).value ?? false)
+                        SettingsSection(
+                          title: t.pages.settings.chain.title,
+                          icon: Icons.webhook_rounded,
+                          subtitle: Text(t.pages.settings.chain.subtitle),
+                          namedLocation: context.namedLocation('chainOptions'),
+                        ),
+                      SettingsSection(
+                        title: t.pages.settings.routing.title,
+                        icon: Icons.route_rounded,
+                        namedLocation: context.namedLocation('routingOptions'),
+                      ),
+                      SettingsSection(
+                        title: t.pages.settings.dns.title,
+                        icon: Icons.dns_rounded,
+                        namedLocation: context.namedLocation('dnsOptions'),
+                      ),
+                      SettingsSection(
+                        title: t.pages.settings.inbound.title,
+                        icon: Icons.input_rounded,
+                        namedLocation: context.namedLocation('inboundOptions'),
+                      ),
+                      SettingsSection(
+                        title: t.pages.settings.tlsTricks.title,
+                        icon: Icons.content_cut_rounded,
+                        namedLocation: context.namedLocation('tlsTricks'),
+                      ),
+                      if ((PlatformUtils.isIOS || PlatformUtils.isMacOS) &&
+                          ref.watch(hiddifyCoreServiceProvider).core.hasVpnProfile)
+                        Material(
+                          child: ListTile(
+                            title: Text(t.pages.settings.resetTunnel),
+                            leading: const Icon(Icons.autorenew_rounded),
+                            onTap: () async {
+                              await ref.read(resetTunnelNotifierProvider.notifier).run();
+                            },
+                          ),
+                        ),
+                      if (Breakpoint(context).isMobile()) ...[
+                        SettingsSection(
+                          title: t.pages.logs.title,
+                          icon: Icons.description_rounded,
+                          namedLocation: context.namedLocation('logs'),
+                        ),
+                        SettingsSection(
+                          title: t.pages.about.title,
+                          icon: Icons.info_rounded,
+                          namedLocation: context.namedLocation('about'),
+                        ),
+                      ],
+                    ])
+                      SizedBox(width: width, child: section),
+                  ],
+                );
+              },
             ),
           ],
-        ],
+        ),
       ),
     );
   }
@@ -220,12 +248,15 @@ class SettingsSection extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return ListTile(
-      leading: Icon(icon),
-      title: Text(title),
-      subtitle: subtitle,
-      trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: () => context.go(namedLocation),
+    return RelaySurface(
+      padding: EdgeInsets.zero,
+      child: ListTile(
+        leading: RelayGlyph(icon),
+        title: Text(title),
+        subtitle: subtitle,
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () => context.go(namedLocation),
+      ),
     );
   }
 }

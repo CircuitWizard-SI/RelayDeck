@@ -87,7 +87,7 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
             .setShowWhen(false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setSmallIcon(R.drawable.ic_stat_logo)
+            .setSmallIcon(R.drawable.ic_relaydeck_notification)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(
                 PendingIntent.getActivity(

@@ -6,6 +6,7 @@ import 'package:hiddify/core/model/failures.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/features/home/widget/relay_surface.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/profile/notifier/profiles_update_notifier.dart';
 import 'package:hiddify/features/profile/overview/profiles_notifier.dart';
@@ -69,15 +70,37 @@ class ProfilesPage extends HookConsumerWidget {
         label: Text(t.pages.profiles.add),
         icon: const Icon(Icons.add_rounded),
       ),
-      body: asyncProfiles.when(
-        data: (data) => ListView.separated(
-          padding: const EdgeInsets.all(12).copyWith(bottom: 84),
-          separatorBuilder: (context, index) => const Gap(12),
-          itemBuilder: (context, index) => ProfileTile(key: ValueKey(data[index].id), profile: data[index]),
-          itemCount: data.length,
+      body: RelayStage(
+        maxWidth: 820,
+        child: asyncProfiles.when(
+          data: (data) => CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                sliver: SliverToBoxAdapter(
+                  child: RelaySurface(
+                    child: RelaySectionTitle(
+                      icon: Icons.hub_outlined,
+                      title: Localizations.localeOf(context).languageCode == 'zh'
+                          ? '${data.length} ???'
+                          : '${data.length} profiles',
+                    ),
+                  ),
+                ),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 92),
+                sliver: SliverList.separated(
+                  separatorBuilder: (context, index) => const Gap(12),
+                  itemBuilder: (context, index) => ProfileTile(key: ValueKey(data[index].id), profile: data[index]),
+                  itemCount: data.length,
+                ),
+              ),
+            ],
+          ),
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, stackTrace) => Text(t.presentShortError(error)),
         ),
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, stackTrace) => Text(t.presentShortError(error)),
       ),
     );
   }

@@ -13,7 +13,7 @@ import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/widget/adaptive_icon.dart';
 import 'package:hiddify/features/app_update/notifier/app_update_notifier.dart';
 import 'package:hiddify/features/app_update/notifier/app_update_state.dart';
-import 'package:hiddify/gen/assets.gen.dart';
+import 'package:hiddify/features/home/widget/relay_surface.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -90,74 +90,93 @@ class AboutPage extends HookConsumerWidget {
           const Gap(8),
         ],
       ),
-      body: CustomScrollView(
-        slivers: [
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Assets.images.logo.svg(width: 64, height: 64),
-                  const Gap(16),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+      body: RelayStage(
+        maxWidth: 780,
+        child: CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: RelaySurface(
+                  padding: const EdgeInsets.all(24),
+                  child: Row(
                     children: [
-                      Text(t.common.appTitle, style: Theme.of(context).textTheme.titleLarge),
-                      const Gap(4),
-                      Text("${t.common.version} ${appInfo.presentVersion}"),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(17),
+                        child: Image.asset('assets/images/relaydeck_logo.webp', width: 72, height: 72),
+                      ),
+                      const Gap(16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(Constants.appName, style: Theme.of(context).textTheme.headlineSmall),
+                            const Gap(4),
+                            Text('${t.common.version} ${appInfo.presentVersion}'),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
-                ],
+                ),
               ),
             ),
-          ),
-          SliverList(
-            delegate: SliverChildListDelegate([
-              ...conditionalTiles,
-              if (conditionalTiles.isNotEmpty) const Divider(),
-              ListTile(
-                title: Text(t.pages.about.reportProblem),
-                subtitle: Text(t.pages.about.reportProblemMsg),
-                trailing: const Icon(FluentIcons.chat_warning_24_regular),
-                onTap: () async {
-                  await ref.read(dialogNotifierProvider.notifier).showReportProblem();
-                },
+
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                child: RelaySurface(
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    children: [
+                      ...conditionalTiles,
+                      if (conditionalTiles.isNotEmpty) const Divider(),
+                      ListTile(
+                        title: Text(t.pages.about.reportProblem),
+                        subtitle: Text(t.pages.about.reportProblemMsg),
+                        trailing: const Icon(FluentIcons.chat_warning_24_regular),
+                        onTap: () async {
+                          await ref.read(dialogNotifierProvider.notifier).showReportProblem();
+                        },
+                      ),
+                      ListTile(
+                        title: Text(t.pages.about.sourceCode),
+                        trailing: const Icon(FluentIcons.open_24_regular),
+                        onTap: () async {
+                          await UriUtils.tryLaunch(Uri.parse(Constants.githubUrl));
+                        },
+                      ),
+                      ListTile(
+                        title: Text(t.pages.about.telegramChannel),
+                        trailing: const Icon(FluentIcons.open_24_regular),
+                        onTap: () async {
+                          await UriUtils.tryLaunchAppOrWeb(
+                            Uri.parse(Constants.telegramChannelAppUrl),
+                            Uri.parse(Constants.telegramChannelUrl),
+                          );
+                        },
+                      ),
+                      ListTile(
+                        title: Text(t.pages.about.termsAndConditions),
+                        trailing: const Icon(FluentIcons.open_24_regular),
+                        onTap: () async {
+                          await UriUtils.tryLaunch(Uri.parse(Constants.termsAndConditionsUrl));
+                        },
+                      ),
+                      ListTile(
+                        title: Text(t.pages.about.privacyPolicy),
+                        trailing: const Icon(FluentIcons.open_24_regular),
+                        onTap: () async {
+                          await UriUtils.tryLaunch(Uri.parse(Constants.privacyPolicyUrl));
+                        },
+                      ),
+                    ],
+                  ),
+                ),
               ),
-              ListTile(
-                title: Text(t.pages.about.sourceCode),
-                trailing: const Icon(FluentIcons.open_24_regular),
-                onTap: () async {
-                  await UriUtils.tryLaunch(Uri.parse(Constants.githubUrl));
-                },
-              ),
-              ListTile(
-                title: Text(t.pages.about.telegramChannel),
-                trailing: const Icon(FluentIcons.open_24_regular),
-                onTap: () async {
-                  await UriUtils.tryLaunchAppOrWeb(
-                    Uri.parse(Constants.telegramChannelAppUrl),
-                    Uri.parse(Constants.telegramChannelUrl),
-                  );
-                },
-              ),
-              ListTile(
-                title: Text(t.pages.about.termsAndConditions),
-                trailing: const Icon(FluentIcons.open_24_regular),
-                onTap: () async {
-                  await UriUtils.tryLaunch(Uri.parse(Constants.termsAndConditionsUrl));
-                },
-              ),
-              ListTile(
-                title: Text(t.pages.about.privacyPolicy),
-                trailing: const Icon(FluentIcons.open_24_regular),
-                onTap: () async {
-                  await UriUtils.tryLaunch(Uri.parse(Constants.privacyPolicyUrl));
-                },
-              ),
-            ]),
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }

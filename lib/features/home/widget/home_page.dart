@@ -23,104 +23,98 @@ class HomePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = relayTheme(Theme.of(context));
+    final theme = Theme.of(context);
     final t = ref.watch(translationsProvider).requireValue;
     final activeProfile = ref.watch(activeProfileProvider);
     final sheets = ref.read(bottomSheetsNotifierProvider.notifier);
 
-    return Theme(
-      data: theme,
-      child: Scaffold(
-        appBar: AppBar(
-          backgroundColor: theme.scaffoldBackgroundColor,
-          surfaceTintColor: Colors.transparent,
-          title: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.all(Radius.circular(9)),
-                child: Image(image: AssetImage('assets/images/relaydeck_logo.webp'), width: 31, height: 31),
-              ),
-              Gap(10),
-              Text(Constants.appName),
-              Gap(8),
-              AppVersionLabel(),
-            ],
-          ),
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.tune_rounded),
-              tooltip: t.pages.home.quickSettings,
-              onPressed: sheets.showQuickSettings,
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: theme.scaffoldBackgroundColor,
+        surfaceTintColor: Colors.transparent,
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.all(Radius.circular(9)),
+              child: Image(image: AssetImage('assets/images/relaydeck_logo.webp'), width: 31, height: 31),
             ),
-            const Gap(8),
+            Gap(10),
+            Text(Constants.appName),
+            Gap(8),
+            AppVersionLabel(),
           ],
         ),
-        body: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(
-              center: const Alignment(.15, -.68),
-              radius: 1.1,
-              colors: [
-                if (theme.brightness == Brightness.dark) const Color(0xff30204c) else const Color(0xffede3ff),
-                theme.scaffoldBackgroundColor,
-              ],
-            ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.tune_rounded),
+            tooltip: t.pages.home.quickSettings,
+            onPressed: sheets.showQuickSettings,
           ),
-          child: SafeArea(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: CustomScrollView(
-                  physics: const ClampingScrollPhysics(),
-                  slivers: [
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const RelaySurface(
-                              padding: EdgeInsets.fromLTRB(16, 16, 16, 20),
-                              child: Column(
-                                children: [ConnectionButton(relayStyle: true), Gap(4), ActiveProxyDelayIndicator()],
-                              ),
-                            ),
-                            const Gap(16),
-                            if (Platform.isAndroid || Platform.isWindows) ...[
-                              const LeakProtectionPanel(),
-                              const Gap(12),
-                            ],
-                            if (activeProfile.valueOrNull case final profile?) ...[
-                              RegionPanel(key: ValueKey(profile.id), profileId: profile.id),
-                              const Gap(12),
-                              ProfileTile(profile: profile, isMain: true),
-                            ],
-                            const ActiveProxyFooter(),
-                            const Gap(12),
-                            FilledButton.tonalIcon(
-                              key: const ValueKey('profile_add_button'),
-                              icon: const Icon(Icons.link_rounded),
-                              label: Text(t.pages.profiles.add),
-                              onPressed: () => sheets.showAddProfile(manual: true),
-                            ),
-                            TextButton.icon(
-                              icon: const Icon(Icons.list_alt_rounded),
-                              label: Text(t.pages.profiles.title),
-                              onPressed: sheets.showProfilesOverview,
-                            ),
-                            const Center(child: LocalProxyHint()),
-                          ],
-                        ),
+          const Gap(8),
+        ],
+      ),
+      body: RelayStage(
+        maxWidth: 980,
+        child: CustomScrollView(
+          physics: const ClampingScrollPhysics(),
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
+                child: LayoutBuilder(
+                  builder: (context, limits) {
+                    const connection = RelaySurface(
+                      padding: EdgeInsets.fromLTRB(16, 22, 16, 24),
+                      child: Column(
+                        children: [ConnectionButton(relayStyle: true), Gap(4), ActiveProxyDelayIndicator()],
                       ),
-                    ),
-                  ],
+                    );
+                    final controls = Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (Platform.isAndroid || Platform.isWindows) ...[const LeakProtectionPanel(), const Gap(12)],
+                        if (activeProfile.valueOrNull case final profile?) ...[
+                          RegionPanel(key: ValueKey(profile.id), profileId: profile.id),
+                          const Gap(12),
+                          ProfileTile(profile: profile, isMain: true),
+                        ],
+                        const ActiveProxyFooter(),
+                        const Gap(12),
+                        FilledButton.tonalIcon(
+                          key: const ValueKey('profile_add_button'),
+                          icon: const Icon(Icons.link_rounded),
+                          label: Text(t.pages.profiles.add),
+                          onPressed: () => sheets.showAddProfile(manual: true),
+                        ),
+                        TextButton.icon(
+                          icon: const Icon(Icons.list_alt_rounded),
+                          label: Text(t.pages.profiles.title),
+                          onPressed: sheets.showProfilesOverview,
+                        ),
+                        const Center(child: LocalProxyHint()),
+                      ],
+                    );
+                    return limits.maxWidth < 740
+                        ? Column(
+                            children: [
+                              const SizedBox(width: double.infinity, child: connection),
+                              const Gap(16),
+                              controls,
+                            ],
+                          )
+                        : Row(
+                            children: [
+                              const Expanded(child: connection),
+                              const Gap(24),
+                              Expanded(child: controls),
+                            ],
+                          );
+                  },
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );

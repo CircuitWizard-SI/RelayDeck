@@ -9,6 +9,7 @@ import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/widget/ambient_motion.dart';
 import 'package:hiddify/core/widget/unique_keys_layout.dart';
+import 'package:hiddify/features/home/widget/relay_surface.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/active/ip_widget.dart';
 import 'package:hiddify/features/proxy/keep_top/keep_top.dart';
@@ -204,7 +205,20 @@ class ProxyTile extends HookConsumerWidget with PresLogger {
       onLongPress: () async => await ref.read(dialogNotifierProvider.notifier).showProxyInfo(outboundInfo: proxy),
       horizontalTitleGap: 4,
     );
-    return _Quiet(quiet: quiet, child: tile);
+    return _Quiet(
+      quiet: quiet,
+      child: AnimatedContainer(
+        duration: quiet || MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: selected
+              ? [BoxShadow(color: theme.colorScheme.primary.withValues(alpha: .22), blurRadius: 13)]
+              : [],
+        ),
+        child: RelaySurface(active: selected, padding: EdgeInsets.zero, child: tile),
+      ),
+    );
   }
 
   Widget _ping(

@@ -480,9 +480,9 @@ class HiddifyCoreService with InfraLogger {
     });
   }
 
-  Stream<List<OutboundGroup>> watchStrategyGroups() async* {
-    if (!core.isInitialized()) throw StateError('Core is not initialized');
-    yield* core.bgClient.outboundsInfo(Empty()).cancelOnUnsubscribe.map((event) => event.items);
+  Stream<List<OutboundGroup>> watchStrategyGroups() {
+    if (!core.isInitialized()) return Stream.error(StateError('Core is not initialized'));
+    return core.bgClient.outboundsInfo(Empty()).cancelOnUnsubscribe.map((event) => event.items);
   }
 
   Stream<OutboundGroup?> watchGroup() async* {

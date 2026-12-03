@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/failures.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/features/home/widget/relay_surface.dart';
 import 'package:hiddify/features/profile/notifier/profiles_update_notifier.dart';
 import 'package:hiddify/features/profile/overview/profiles_notifier.dart';
 import 'package:hiddify/features/profile/widget/profile_tile.dart';
@@ -39,8 +40,10 @@ class ProfilesModal extends HookConsumerWidget {
                   padding: const EdgeInsets.all(12).copyWith(bottom: 12 + 8 + 32),
                   separatorBuilder: (context, index) => const Gap(12),
                   controller: scrollController,
-                  itemBuilder: (context, index) => ProfileTile(key: ValueKey(data[index].id), profile: data[index]),
-                  itemCount: data.length,
+                  itemBuilder: (context, index) => index == 0
+                      ? RelaySectionTitle(icon: Icons.hub_outlined, title: t.pages.profiles.title)
+                      : ProfileTile(key: ValueKey(data[index - 1].id), profile: data[index - 1]),
+                  itemCount: data.length + 1,
                 ),
                 Positioned(
                   bottom: 0,

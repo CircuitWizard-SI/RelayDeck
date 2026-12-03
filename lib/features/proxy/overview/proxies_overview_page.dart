@@ -8,6 +8,9 @@ import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/widget/adaptive_icon.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/home/widget/region_panel.dart';
+import 'package:hiddify/features/home/widget/relay_surface.dart';
+import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/keep_top/keep_top_widgets.dart';
 import 'package:hiddify/features/proxy/model/proxy_entity.dart';
 import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
@@ -32,6 +35,7 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
     //   initialOnFailure: (error) => CustomToast.error(t.presentShortError(error)).show(context),
     // );
 
+    final profileId = ref.watch(activeProfileProvider.select((profile) => profile.valueOrNull?.id));
     return Scaffold(
       appBar: AppBar(
         title: Text(t.pages.proxies.title),
@@ -98,98 +102,123 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
           ),
         ],
       ),
-      body: proxies.when(
-        data: (group) => group != null
-            ? LayoutBuilder(
-                builder: (context, constraints) {
-                  final width = constraints.maxWidth;
-                  // columns wide enough for a proxy's name: two on a usual window, more only when wider
-                  final crossAxisCount = PlatformUtils.isMobile && width < 600 ? 1 : max(1, (width / 420).floor());
-                  // the proxies in use, then, folded, the ones keep top left at rest
-                  final inUse = group.items.where((e) => !e.resting).toList();
-                  final resting = group.items.where((e) => e.resting).toList();
-                  final listed = inUse.where((e) => e.tag != lowestGroupTag && e.tag != balanceGroupTag).length;
-                  Widget grid(List<OutboundInfo> items) => SliverGrid.builder(
-                    itemCount: items.length,
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: crossAxisCount,
-                      mainAxisExtent: 72,
-                    ),
-                    itemBuilder: (context, index) {
-                      final proxy = items[index];
-                      return ProxyTile(
-                        proxy,
-                        // a row keeps its own proxy when the list re-sorts, so a pop plays only on arrival
-                        key: ValueKey(proxy.tag),
-                        selected: group.selected == proxy.tag,
-                        // a pick goes through hundreds of proxies, a row or two change every second:
-                        // their values change in place, nothing pops or loops
-                        quiet: group.keepTopPicking,
-                        // selecting one at rest loads it and tests it
-                        onTap: () async {
-                          await ref.read(proxiesOverviewNotifierProvider.notifier).changeProxy(group.tag, proxy.tag);
+      body: RelayStage(
+        child: Column(
+          children: [
+            if (profileId != null)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: RegionPanel(profileId: profileId),
+              ),
+            Expanded(
+              child: proxies.when(
+                data: (group) => group != null
+                    ? LayoutBuilder(
+                        builder: (context, constraints) {
+                          final width = constraints.maxWidth;
+                          // columns wide enough for a proxy's name: two on a usual window, more only when wider
+                          final crossAxisCount = PlatformUtils.isMobile && width < 600
+                              ? 1
+                              : max(1, (width / 420).floor());
+                          // the proxies in use, then, folded, the ones keep top left at rest
+                          final inUse = group.items.where((e) => !e.resting).toList();
+                          final resting = group.items.where((e) => e.resting).toList();
+                          final listed = inUse.where((e) => e.tag != lowestGroupTag && e.tag != balanceGroupTag).length;
+                          Widget grid(List<OutboundInfo> items) => SliverPadding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            sliver: SliverGrid.builder(
+                              itemCount: items.length,
+                              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: crossAxisCount,
+                                mainAxisExtent: 80,
+                                mainAxisSpacing: 8,
+                                crossAxisSpacing: 12,
+                              ),
+                              itemBuilder: (context, index) {
+                                final proxy = items[index];
+                                return ProxyTile(
+                                  proxy,
+                                  // a row keeps its own proxy when the list re-sorts, so a pop plays only on arrival
+                                  key: ValueKey(proxy.tag),
+                                  selected: group.selected == proxy.tag,
+                                  // a pick goes through hundreds of proxies, a row or two change every second:
+                                  // their values change in place, nothing pops or loops
+                                  quiet: group.keepTopPicking,
+                                  // selecting one at rest loads it and tests it
+                                  onTap: () async {
+                                    await ref
+                                        .read(proxiesOverviewNotifierProvider.notifier)
+                                        .changeProxy(group.tag, proxy.tag);
+                                  },
+                                );
+                              },
+                            ),
+                          );
+                          // a big profile: how many of its proxies run, and what changes it
+                          final keepTop = SliverToBoxAdapter(
+                            child: KeepTopFooter(listed: listed, picking: group.keepTopPicking, proxies: group.items),
+                          );
+                          return CustomScrollView(
+                            slivers: [
+                              // under the proxies that run; over the ones still being tested, none of which
+                              // is kept yet
+                              if (group.keepTopPicking) ...[
+                                keepTop,
+                                const SliverPadding(padding: EdgeInsets.only(top: 12)),
+                                grid(inUse),
+                              ] else ...[
+                                grid(inUse),
+                                keepTop,
+                              ],
+                              if (resting.isNotEmpty) ...[
+                                SliverToBoxAdapter(
+                                  child: RestingProxiesHeader(
+                                    count: resting.length,
+                                    shown: showResting,
+                                    onToggle: () =>
+                                        ref.read(Preferences.showSleepingProxies.notifier).update(!showResting),
+                                  ),
+                                ),
+                                if (showResting) grid(resting),
+                              ],
+                              // room for the buttons over the list's end
+                              const SliverPadding(padding: EdgeInsets.only(bottom: 140)),
+                            ],
+                          );
                         },
-                      );
-                    },
-                  );
-                  // a big profile: how many of its proxies run, and what changes it
-                  final keepTop = SliverToBoxAdapter(
-                    child: KeepTopFooter(listed: listed, picking: group.keepTopPicking, proxies: group.items),
-                  );
-                  return CustomScrollView(
-                    slivers: [
-                      // under the proxies that run; over the ones still being tested, none of which
-                      // is kept yet
-                      if (group.keepTopPicking) ...[
-                        keepTop,
-                        const SliverPadding(padding: EdgeInsets.only(top: 12)),
-                        grid(inUse),
-                      ] else ...[
-                        grid(inUse),
-                        keepTop,
-                      ],
-                      if (resting.isNotEmpty) ...[
-                        SliverToBoxAdapter(
-                          child: RestingProxiesHeader(
-                            count: resting.length,
-                            shown: showResting,
-                            onToggle: () => ref.read(Preferences.showSleepingProxies.notifier).update(!showResting),
+                      )
+                    : Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            ref.watch(serviceRunningProvider)
+                                ? t.pages.proxies.empty
+                                : t.pages.proxies.connectToSeeProxies,
+                            textAlign: TextAlign.center,
                           ),
                         ),
-                        if (showResting) grid(resting),
+                      ),
+                error: (error, stackTrace) => Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(t.pages.proxies.loadFailed, textAlign: TextAlign.center),
+                        const Gap(12),
+                        TextButton(
+                          onPressed: () => ref.invalidate(proxiesOverviewNotifierProvider),
+                          child: Text(t.connection.tapToRetry),
+                        ),
                       ],
-                      // room for the buttons over the list's end
-                      const SliverPadding(padding: EdgeInsets.only(bottom: 140)),
-                    ],
-                  );
-                },
-              )
-            : Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(
-                    ref.watch(serviceRunningProvider) ? t.pages.proxies.empty : t.pages.proxies.connectToSeeProxies,
-                    textAlign: TextAlign.center,
+                    ),
                   ),
                 ),
+                loading: () => const Center(child: CircularProgressIndicator()),
               ),
-        error: (error, stackTrace) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(t.pages.proxies.loadFailed, textAlign: TextAlign.center),
-                const Gap(12),
-                TextButton(
-                  onPressed: () => ref.invalidate(proxiesOverviewNotifierProvider),
-                  child: Text(t.connection.tapToRetry),
-                ),
-              ],
             ),
-          ),
+          ],
         ),
-        loading: () => const Center(child: CircularProgressIndicator()),
       ),
     );
   }

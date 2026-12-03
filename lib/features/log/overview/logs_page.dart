@@ -9,6 +9,7 @@ import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/home/widget/relay_surface.dart';
 import 'package:hiddify/features/log/model/log_level.dart' as engine;
 import 'package:hiddify/features/log/overview/logs_overview_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
@@ -129,34 +130,42 @@ class _LogsPageState extends ConsumerState<LogsPage> with PresLogger {
       ),
       // The controls sit under the list, next to the newest line rather than
       // the oldest one, which is the end everybody watches.
-      body: Column(
-        children: [
-          Expanded(
-            child: _LogList(logs: state.logs, controller: _scroll),
-          ),
-          const Divider(height: 1),
-          LogFilterBar(
-            category: state.category,
-            minLevel: state.minLevel,
-            onCategory: notifier.filterCategory,
-            onLevel: notifier.filterLevel,
-            search: _search,
-            onSearch: notifier.filterText,
-            showCoreLevel: true,
-            // one tap to the developers: these logs with everything else that explains them
-            action: FilledButton.tonalIcon(
-              onPressed: () => ref.read(dialogNotifierProvider.notifier).showReportProblem(),
-              icon: const Icon(FluentIcons.chat_warning_20_regular, size: 16),
-              label: Text(t.pages.logs.fullReport),
-              style: FilledButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                textStyle: Theme.of(context).textTheme.labelMedium,
+      body: RelayStage(
+        maxWidth: 1030,
+        child: Column(
+          children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: RelaySurface(
+                  padding: EdgeInsets.zero,
+                  child: _LogList(logs: state.logs, controller: _scroll),
+                ),
               ),
             ),
-          ),
-        ],
+            LogFilterBar(
+              category: state.category,
+              minLevel: state.minLevel,
+              onCategory: notifier.filterCategory,
+              onLevel: notifier.filterLevel,
+              search: _search,
+              onSearch: notifier.filterText,
+              showCoreLevel: true,
+              // one tap to the developers: these logs with everything else that explains them
+              action: FilledButton.tonalIcon(
+                onPressed: () => ref.read(dialogNotifierProvider.notifier).showReportProblem(),
+                icon: const Icon(FluentIcons.chat_warning_20_regular, size: 16),
+                label: Text(t.pages.logs.fullReport),
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  textStyle: Theme.of(context).textTheme.labelMedium,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -315,7 +324,7 @@ class LogFilterBar extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       child: search == null
-          ? Row(children: chips)
+          ? Wrap(spacing: 6, runSpacing: 6, children: chips)
           : oneRow
           ? Row(
               children: [
@@ -437,7 +446,12 @@ class _LogList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (logs.isEmpty) {
       final t = ref.watch(translationsProvider).requireValue;
-      return Center(child: Text(t.common.empty, style: Theme.of(context).textTheme.bodySmall));
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 190),
+          child: RelaySectionTitle(icon: Icons.terminal_rounded, title: t.common.empty),
+        ),
+      );
     }
 
     return ListView.separated(
@@ -508,7 +522,10 @@ class _LogRow extends ConsumerWidget {
                 Expanded(
                   child: Text(record.loggerName, style: theme.textTheme.labelSmall, overflow: TextOverflow.ellipsis),
                 ),
-                Text(time, style: theme.textTheme.labelSmall),
+                Text(
+                  time,
+                  style: theme.textTheme.labelSmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                ),
               ],
             ),
             const SizedBox(height: 2),

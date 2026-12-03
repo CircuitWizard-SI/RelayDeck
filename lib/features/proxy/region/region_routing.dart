@@ -13,10 +13,22 @@ import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-typedef RegionRoutingState = ({String? region, bool testing, bool failed, int? matched, int skipped, int? fastest});
+typedef RegionRoutingState = ({
+  String? region,
+  bool testing,
+  bool failed,
+  int? matched,
+  int skipped,
+  int? fastest,
+  int switched,
+  String? node,
+});
 
-RegionRoutingState _blank({String? region, bool testing = false}) =>
-    (region: region, testing: testing, failed: false, matched: null, skipped: 0, fastest: null);
+const regionRetestInterval = Duration(minutes: 1);
+const _retryInterval = Duration(seconds: 15);
+
+RegionRoutingState _blank({String? region}) =>
+    (region: region, testing: false, failed: false, matched: null, skipped: 0, fastest: null, switched: 0, node: null);
 
 final regionRoutingProvider = NotifierProvider<RegionRouting, RegionRoutingState>(RegionRouting.new);
 
@@ -36,12 +48,25 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
   int _revision = 0;
   String? _profileId;
   StreamIterator<List<OutboundGroup>>? _events;
+  Timer? _timer;
+  Future<void>? _round;
+  Future<void> _save = Future.value();
 
   void _cancelPending() {
     _revision++;
+    _timer?.cancel();
+    _timer = null;
     final events = _events;
     _events = null;
-    if (events != null) unawaited(events.cancel());
+    if (events != null) _close(events);
+  }
+
+  void _close(StreamIterator<List<OutboundGroup>> events) {
+    unawaited(
+      events.cancel().catchError((Object error, StackTrace stack) {
+        loggy.warning('Could not close regional test stream', error, stack);
+      }),
+    );
   }
 
   String _key(String profileId) => 'relaydeck_region_$profileId';
@@ -55,59 +80,113 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
     final prefs = ref.watch(sharedPreferencesProvider).valueOrNull;
     final region = profileId == null ? null : prefs?.getString(_key(profileId));
     ref.listen(connectionNotifierProvider.select((status) => status.valueOrNull), (previous, next) {
-      if (_isReady(next) && !_isReady(previous)) {
-        _schedule();
+      if (_isReady(next) && (!_isReady(previous) || next is NoAvailableProxies && previous is! NoAvailableProxies)) {
+        _schedule(Duration.zero);
       } else if (next == null || next is Disconnecting || next is Disconnected || next is HotReloading) {
         _cancelPending();
         state = _blank(region: state.region);
       }
     });
-    _schedule();
+    _schedule(Duration.zero);
     return _blank(region: region);
   }
 
   bool _isReady(ConnectionStatus? status) => status is Connected || status is Waiting || status is NoAvailableProxies;
 
-  void _schedule() {
+  void _schedule(Duration delay) {
+    _timer?.cancel();
     final revision = _revision;
-    scheduleMicrotask(() {
-      if (revision != _revision) return;
-      if (state.region case final region? when !state.testing && state.matched == null) {
-        unawaited(_apply(region));
-      }
+    _timer = Timer(delay, () {
+      _timer = null;
+      unawaited(_runScheduled(revision));
     });
   }
 
-  Future<void> choose(String region) async {
-    final id = _profileId;
-    if (id == null || state.testing) return;
-    state = _blank(region: region);
-    await ref.read(sharedPreferencesProvider).requireValue.setString(_key(id), region);
-    if (id == _profileId && state.region == region && !state.testing) await _apply(region);
+  Future<void> _runScheduled(int revision) async {
+    // Let any selection RPC already sent to the core finish before a new
+    // region can start applying its own choices.
+    while (_round != null) {
+      final pending = _round!;
+      await pending;
+      if (revision != _revision) return;
+      if (identical(_round, pending)) _round = null;
+    }
+    if (revision != _revision || !_isReady(ref.read(connectionNotifierProvider).valueOrNull)) return;
+    final region = state.region;
+    if (region == null) return;
+    final nextRound = _apply(region, revision);
+    _round = nextRound;
+    try {
+      await nextRound;
+    } finally {
+      if (identical(_round, nextRound)) _round = null;
+    }
+    // A connection status event may have queued a faster follow-up meanwhile.
+    if (revision == _revision && _timer == null && _round == null) {
+      _schedule(state.failed || state.matched == 0 && state.skipped > 0 ? _retryInterval : regionRetestInterval);
+    }
   }
 
-  Future<void> clear() async {
+  Future<void> retest() async {
+    if (state.region != null && !state.testing) _schedule(Duration.zero);
+  }
+
+  Future<void> choose(String region) => _setRegion(region);
+
+  Future<void> clear() => _setRegion(null);
+
+  Future<void> _setRegion(String? region) async {
     final id = _profileId;
-    if (id == null || state.testing) return;
+    if (id == null) return;
     _cancelPending();
-    state = _blank();
-    await ref.read(sharedPreferencesProvider).requireValue.remove(_key(id));
+    final revision = _revision;
+    final prefs = ref.read(sharedPreferencesProvider).requireValue;
+    state = _blank(region: region);
+    // Save in input order even if two selections are made in quick succession.
+    final save = _save.then((_) async {
+      if (region == null) {
+        await prefs.remove(_key(id));
+      } else {
+        await prefs.setString(_key(id), region);
+      }
+    });
+    _save = save.then(
+      (_) {},
+      onError: (Object error, StackTrace stack) {
+        loggy.warning('Could not save preferred region', error, stack);
+      },
+    );
+    await _save;
+    if (revision == _revision && region != null) _schedule(Duration.zero);
   }
 
-  Future<void> _apply(String region) async {
-    if (!_isReady(ref.read(connectionNotifierProvider).valueOrNull)) return;
-    final revision = ++_revision;
-    state = _blank(region: region, testing: true);
+  Future<void> _apply(String region, int revision) async {
+    state = (
+      region: region,
+      testing: true,
+      failed: false,
+      matched: state.matched,
+      skipped: state.skipped,
+      fastest: state.fastest,
+      switched: 0,
+      node: state.node,
+    );
     final repository = ref.read(proxyRepositoryProvider);
     final core = ref.read(hiddifyCoreServiceProvider);
     final events = StreamIterator(core.watchStrategyGroups());
     _events = events;
     var matched = 0;
     var skipped = 0;
+    var switched = 0;
     int? fastest;
+    String? node;
+    final previousNode = state.node;
     var failed = false;
     try {
-      if (!await events.moveNext().timeout(const Duration(seconds: 8)) || revision != _revision) return;
+      if (!await events.moveNext().timeout(const Duration(seconds: 8))) {
+        throw StateError('Strategy group stream closed');
+      }
+      if (revision != _revision) return;
       var groups = events.current;
       final requested = regionTestTargets(groups, region);
       final initialTimes = _timesOf(groups, requested);
@@ -115,9 +194,9 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
       if (requested.isNotEmpty) {
         final response = await repository.urlTestProxies(requested.toList()).run().timeout(const Duration(seconds: 8));
         response.fold((failure) => throw failure, (_) {});
-        final deadline = DateTime.now().add(const Duration(seconds: 35));
+        final elapsed = Stopwatch()..start();
         while (fresh.length < requested.length && revision == _revision) {
-          final remaining = deadline.difference(DateTime.now());
+          final remaining = const Duration(seconds: 35) - elapsed.elapsed;
           if (remaining <= Duration.zero) break;
           try {
             if (!await events.moveNext().timeout(remaining)) break;
@@ -153,19 +232,36 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
             failed = true;
             continue;
           }
+          switched++;
         }
         matched++;
-        if (fastest == null || choice.delay < fastest) fastest = choice.delay;
+        // The first selectable group is the core's primary group. Display its
+        // actual leaf rather than a faster node that only serves another rule.
+        if (choice.group == current.keys.first) {
+          fastest = choice.delay;
+          node = choice.node;
+        }
       }
       skipped = current.length - matched;
     } catch (error, stackTrace) {
       loggy.warning('Region selection could not finish', error, stackTrace);
       failed = true;
     } finally {
-      if (identical(_events, events)) _events = null;
-      await events.cancel();
+      if (identical(_events, events)) {
+        _events = null;
+        _close(events);
+      }
       if (revision == _revision) {
-        state = (region: region, testing: false, failed: failed, matched: matched, skipped: skipped, fastest: fastest);
+        state = (
+          region: region,
+          testing: false,
+          failed: failed,
+          matched: matched,
+          skipped: skipped,
+          fastest: fastest,
+          switched: switched,
+          node: node ?? previousNode,
+        );
       }
     }
   }

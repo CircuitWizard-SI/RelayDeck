@@ -40,41 +40,61 @@ class RegionPanel extends ConsumerWidget {
     final zh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final label = state.region == null ? (zh ? '选择地区' : 'Choose region') : _name(state.region!, zh);
+    final active = state.region != null;
     final String detail;
     if (state.testing) {
-      detail = zh ? '正在测试同地区节点' : 'Testing nodes in this region';
+      detail = zh ? '?????????' : 'Scanning nodes in this region';
     } else if (state.failed) {
-      detail = zh
-          ? '已匹配 ${state.matched ?? 0} 组，部分策略未能应用'
-          : 'Matched ${state.matched ?? 0}. Some groups could not be applied.';
+      detail = zh ? '????????????????????' : 'Some groups could not switch. Retrying soon.';
     } else if (state.matched == 0) {
-      detail = zh ? '没有可用的同地区节点，策略保持原样' : 'No matching nodes responded. Selections kept.';
+      detail = zh ? '????????????????????' : 'No usable result. Current selections kept.';
     } else if (state.matched case final count?) {
+      final delay = state.fastest == null ? '' : ' ? ${state.fastest} ms';
       detail = zh
-          ? '已匹配 $count 组 · ${state.fastest} ms${state.skipped > 0 ? ' · ${state.skipped} 组未改' : ''}'
-          : '$count matched · ${state.fastest} ms${state.skipped > 0 ? ' · ${state.skipped} kept' : ''}';
+          ? '${state.switched > 0 ? '????? ${state.switched} ? ? ' : ''}??? $count ?$delay'
+          : '${state.switched > 0 ? '${state.switched} switched ? ' : ''}$count matched$delay';
     } else {
-      detail = state.region == null
-          ? (zh ? '按策略组选同地区最低延迟' : 'Pick the lowest latency in each group')
-          : (zh ? '连接后自动测速' : 'Tests when you connect');
+      detail = active
+          ? (zh ? '??????????' : 'Automatically picks the fastest while connected')
+          : (zh ? '????????????????????' : 'Automatically follow the fastest nodes in a region');
     }
+    final noMotion = MediaQuery.disableAnimationsOf(context);
     return RelaySurface(
       padding: EdgeInsets.zero,
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(24),
-        clipBehavior: Clip.antiAlias,
-        child: ListTile(
-          leading: state.region == null
-              ? Icon(Icons.public_rounded, color: theme.colorScheme.primary)
-              : Text(flagOf(state.region!), style: const TextStyle(fontSize: 23)),
-          title: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-          subtitle: Semantics(liveRegion: state.testing, child: Text(detail)),
-          trailing: state.testing
-              ? const SizedBox.square(dimension: 19, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Icons.keyboard_arrow_down_rounded),
-          onTap: state.testing ? null : () => _showRegions(context, ref, zh),
-        ),
+      active: state.testing || state.switched > 0,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListTile(
+            leading: active
+                ? Text(flagOf(state.region!), style: const TextStyle(fontSize: 23))
+                : const RelayGlyph(Icons.radar_rounded),
+            title: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                  liveRegion: state.testing || state.switched > 0,
+                  child: AnimatedSwitcher(
+                    duration: noMotion ? Duration.zero : const Duration(milliseconds: 240),
+                    layoutBuilder: (current, _) => current ?? const SizedBox.shrink(),
+                    child: Text(detail, key: ValueKey(detail)),
+                  ),
+                ),
+                if (state.node case final node?)
+                  Text(
+                    node,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.primary),
+                  ),
+              ],
+            ),
+            trailing: const Icon(Icons.keyboard_arrow_down_rounded),
+            onTap: () => _showRegions(context, ref, zh),
+          ),
+          if (active) RelayScan(active: state.testing),
+        ],
       ),
     );
   }
@@ -87,6 +107,9 @@ class RegionPanel extends ConsumerWidget {
       context: context,
       useRootNavigator: true,
       useSafeArea: true,
+      sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : const AnimationStyle(duration: Duration(milliseconds: 340), reverseDuration: Duration(milliseconds: 220)),
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       constraints: const BoxConstraints(maxWidth: 520),
@@ -118,7 +141,9 @@ class RegionPanel extends ConsumerWidget {
                         zh ? '选择地区' : 'Choose region',
                         style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
                       ),
-                      subtitle: Text(zh ? '各策略组独立测速并切换' : 'Each strategy group is tested and adjusted independently'),
+                      subtitle: Text(
+                        zh ? '各策略组独立测速并切换' : 'Retests while connected and picks the fastest node per group',
+                      ),
                       trailing: IconButton(
                         tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
                         onPressed: () => Navigator.pop(context),

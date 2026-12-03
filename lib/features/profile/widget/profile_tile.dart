@@ -13,6 +13,7 @@ import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/core/widget/adaptive_icon.dart';
 import 'package:hiddify/core/widget/adaptive_menu.dart';
+import 'package:hiddify/features/home/widget/relay_surface.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/profile/notifier/profile_notifier.dart';
 import 'package:hiddify/features/profile/overview/profiles_notifier.dart';
@@ -84,7 +85,8 @@ class ProfileTile extends HookConsumerWidget {
         side: profile.active ? BorderSide(color: theme.colorScheme.outline) : BorderSide.none,
         borderRadius: showLinks ? ProfileTileConst.topOnlyBorderRadius : ProfileTileConst.cardBorderRadius,
       ),
-      elevation: profile.active ? 0 : 1,
+      color: profile.active ? theme.colorScheme.primaryContainer : theme.colorScheme.surfaceContainerLow,
+      elevation: profile.active ? 4 : 2,
       child: IntrinsicHeight(
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
@@ -185,10 +187,20 @@ class ProfileTile extends HookConsumerWidget {
         ? Icon(Icons.push_pin, size: 16, color: theme.colorScheme.onSurfaceVariant)
         : null;
 
-    if (trailing == null) return nameText;
+    if (trailing == null) {
+      return Row(
+        children: [
+          const RelayGlyph(Icons.link_rounded),
+          const Gap(12),
+          Expanded(child: nameText),
+        ],
+      );
+    }
 
     final row = Row(
       children: [
+        const RelayGlyph(Icons.link_rounded),
+        const Gap(12),
         Expanded(child: nameText),
         Padding(padding: const EdgeInsetsDirectional.only(start: 8), child: trailing),
       ],

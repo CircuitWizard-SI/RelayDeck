@@ -101,6 +101,19 @@ class MyAdaptiveLayout extends HookConsumerWidget {
                         node: navScopeNode,
                         child: NavigationRail(
                           extended: Breakpoint(context).isDesktop(),
+                          leading: Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 22),
+                            child: Breakpoint(context).isDesktop()
+                                ? const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _BrandMark(),
+                                      SizedBox(width: 10),
+                                      Text(Constants.appName, style: TextStyle(fontWeight: FontWeight.w800)),
+                                    ],
+                                  )
+                                : const _BrandMark(),
+                          ),
                           destinations: _navRailDests(_actions(t, showProfilesAction, isMobileBreakpoint)),
                           selectedIndex: navigationShell.currentIndex,
                           onDestinationSelected: (index) => _onTap(context, index),
@@ -121,16 +134,22 @@ class MyAdaptiveLayout extends HookConsumerWidget {
                       // it, up to the nearest container. Without this boundary
                       // that reached the rail, so NVDA saw no sidebar at all
                       // (flutter/flutter#135656).
+                      const VerticalDivider(width: 1),
                       Expanded(child: Semantics(container: true, child: navigationShell)),
                     ],
                   ),
             bottomNavigationBar: isMobileBreakpoint
                 ? FocusScope(
                     node: navScopeNode,
-                    child: NavigationBar(
-                      selectedIndex: navigationShell.currentIndex <= 1 ? navigationShell.currentIndex : 0,
-                      destinations: _navDests(_actions(t, showProfilesAction, isMobileBreakpoint)),
-                      onDestinationSelected: (index) => _onTap(context, index),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        border: Border(top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant)),
+                      ),
+                      child: NavigationBar(
+                        selectedIndex: navigationShell.currentIndex <= 1 ? navigationShell.currentIndex : 0,
+                        destinations: _navDests(_actions(t, showProfilesAction, isMobileBreakpoint)),
+                        onDestinationSelected: (index) => _onTap(context, index),
+                      ),
                     ),
                   )
                 : null,
@@ -157,4 +176,14 @@ class MyAdaptiveLayout extends HookConsumerWidget {
       actions.map((e) => NavigationDestination(icon: Icon(e.icon), label: e.title)).toList();
   List<NavigationRailDestination> _navRailDests(List<ShellRouteAction> actions) =>
       actions.map((e) => NavigationRailDestination(icon: Icon(e.icon), label: Text(e.title))).toList();
+}
+
+class _BrandMark extends StatelessWidget {
+  const _BrandMark();
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(11),
+    child: Image.asset('assets/images/relaydeck_logo.webp', width: 38, height: 38),
+  );
 }
