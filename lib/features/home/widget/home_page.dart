@@ -12,6 +12,7 @@ import 'package:hiddify/features/home/widget/leak_protection_panel.dart';
 import 'package:hiddify/features/home/widget/local_proxy_hint.dart';
 import 'package:hiddify/features/home/widget/region_panel.dart';
 import 'package:hiddify/features/home/widget/relay_surface.dart';
+import 'package:hiddify/features/home/widget/service_status_panel.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/profile/widget/profile_tile.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_card.dart';
@@ -80,6 +81,8 @@ class HomePage extends ConsumerWidget {
                           ProfileTile(profile: profile, isMain: true),
                         ],
                         const ActiveProxyFooter(),
+                        const Gap(12),
+                        const ServiceStatusPanel(),
                         const Gap(12),
                         FilledButton.tonalIcon(
                           key: const ValueKey('profile_add_button'),
