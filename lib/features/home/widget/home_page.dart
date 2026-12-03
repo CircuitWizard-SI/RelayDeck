@@ -95,7 +95,7 @@ class HomePage extends ConsumerWidget {
                         const Center(child: LocalProxyHint()),
                       ],
                     );
-                    return limits.maxWidth < 740
+                    return limits.maxWidth < 560
                         ? Column(
                             children: [
                               const SizedBox(width: double.infinity, child: connection),
