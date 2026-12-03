@@ -150,8 +150,8 @@ class SettingsPage extends HookConsumerWidget {
             RelaySurface(
               child: RelaySectionTitle(
                 icon: Icons.tune_rounded,
-                title: zh ? '?????' : 'Connection and network',
-                detail: zh ? '?????DNS???????' : 'Manage routing, DNS, inbounds and proxy chains',
+                title: zh ? '连接与网络' : 'Connection and network',
+                detail: zh ? '管理路由、DNS、入站和代理链' : 'Manage routing, DNS, inbounds and proxy chains',
               ),
             ),
             const Gap(16),

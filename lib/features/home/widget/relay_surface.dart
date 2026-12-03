@@ -27,9 +27,9 @@ class RelaySurface extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            s.surfaceContainerLowest,
-            s.surfaceContainerLow,
-            s.primary.withValues(alpha: dark ? .18 : .09),
+            Color.alphaBlend(relayViolet.withValues(alpha: dark ? .12 : .025), s.surfaceContainerLowest),
+            Color.alphaBlend(relayViolet.withValues(alpha: dark ? .09 : .035), s.surfaceContainerLow),
+            Color.alphaBlend(relayViolet.withValues(alpha: dark ? .27 : .10), s.surfaceContainerHigh),
           ],
           stops: const [0, .64, 1],
         ),

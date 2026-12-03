@@ -43,20 +43,20 @@ class RegionPanel extends ConsumerWidget {
     final active = state.region != null;
     final String detail;
     if (state.testing) {
-      detail = zh ? '?????????' : 'Scanning nodes in this region';
+      detail = zh ? '正在扫描本地区节点' : 'Scanning nodes in this region';
     } else if (state.failed) {
-      detail = zh ? '????????????????????' : 'Some groups could not switch. Retrying soon.';
+      detail = zh ? '部分策略未能切换，稍后复测' : 'Some groups could not switch. Retrying soon.';
     } else if (state.matched == 0) {
-      detail = zh ? '????????????????????' : 'No usable result. Current selections kept.';
+      detail = zh ? '暂无可用结果，保留当前策略' : 'No usable result. Current selections kept.';
     } else if (state.matched case final count?) {
-      final delay = state.fastest == null ? '' : ' ? ${state.fastest} ms';
+      final delay = state.fastest == null ? '' : ' · ${state.fastest} ms';
       detail = zh
-          ? '${state.switched > 0 ? '????? ${state.switched} ? ? ' : ''}??? $count ?$delay'
-          : '${state.switched > 0 ? '${state.switched} switched ? ' : ''}$count matched$delay';
+          ? '${state.switched > 0 ? '已自动切换 ${state.switched} 组 · ' : ''}已匹配 $count 组$delay'
+          : '${state.switched > 0 ? '${state.switched} switched · ' : ''}$count matched$delay';
     } else {
       detail = active
-          ? (zh ? '??????????' : 'Automatically picks the fastest while connected')
-          : (zh ? '????????????????????' : 'Automatically follow the fastest nodes in a region');
+          ? (zh ? '连接后定期自动选优' : 'Automatically picks the fastest while connected')
+          : (zh ? '自动跟随所选地区的最快节点' : 'Automatically follow the fastest nodes in a region');
     }
     final noMotion = MediaQuery.disableAnimationsOf(context);
     return RelaySurface(

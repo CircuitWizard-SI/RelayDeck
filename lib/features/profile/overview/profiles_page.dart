@@ -82,7 +82,7 @@ class ProfilesPage extends HookConsumerWidget {
                     child: RelaySectionTitle(
                       icon: Icons.hub_outlined,
                       title: Localizations.localeOf(context).languageCode == 'zh'
-                          ? '${data.length} ???'
+                          ? '${data.length} 个订阅'
                           : '${data.length} profiles',
                     ),
                   ),
