@@ -20,6 +20,7 @@ import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore_service.pbgrpc.dart
 import 'package:hiddify/hiddifycore/grpc_errors.dart';
 import 'package:hiddify/hiddifycore/grpc_stream_cancel.dart';
 import 'package:hiddify/hiddifycore/init_signal.dart';
+import 'package:hiddify/hiddifycore/profile_compatibility.dart';
 import 'package:hiddify/singbox/model/core_status.dart';
 import 'package:hiddify/singbox/model/singbox_config_option.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
@@ -76,21 +77,20 @@ class HiddifyCoreService with InfraLogger {
       Future<Either<String, Unit>> parse() async {
         final response = await core.fgClient.parse(request);
         if (response.responseCode != ResponseCode.OK) return left("${response.responseCode} ${response.message}");
-        final config = jsonDecode(response.content);
-        if (config is Map && config['outbounds'] is List) {
-          for (final outbound in config['outbounds'] as List) {
-            if (outbound is Map &&
-                outbound['type'] == 'urltest' &&
-                (outbound['outbounds'] == null ||
-                    outbound['outbounds'] is List && (outbound['outbounds'] as List).isEmpty)) {
-              return left('initialize outbound/urltest[]: missing tags');
-            }
-          }
+        const emptyGroupError = 'initialize outbound/urltest[]: missing tags';
+        final compatible = removeEmptySpeedTestGroups(response.content);
+        if (compatible == null) return left(emptyGroupError);
+        var content = response.content;
+        if (compatible != content) {
+          final checked = await core.fgClient.parse(ParseRequest(content: compatible, debug: debug));
+          if (checked.responseCode != ResponseCode.OK) return left("${checked.responseCode} ${checked.message}");
+          if (removeEmptySpeedTestGroups(checked.content) != checked.content) return left(emptyGroupError);
+          content = checked.content;
         }
         // Keep the previously working profile until the replacement has passed validation.
         final staged = File('$tempPath.validated');
         try {
-          await staged.writeAsString(response.content, flush: true);
+          await staged.writeAsString(content, flush: true);
           await staged.rename(path);
         } finally {
           if (await staged.exists()) await staged.delete();
