@@ -90,8 +90,10 @@ enum DownloadProblem {
     }
     final cause = err.error;
     if (cause is CertificateException) return certificate;
-    // Winsock's message is localized, so match WSAECONNREFUSED by number.
-    if (Platform.isWindows && cause is SocketException && cause.osError?.errorCode == 10061) return refused;
+    // Dart on Windows can report either Winsock or Win32's localized refusal.
+    if (Platform.isWindows && cause is SocketException && const {10061, 1225}.contains(cause.osError?.errorCode)) {
+      return refused;
+    }
     final text = '${cause ?? ''} ${err.message ?? ''}'.toLowerCase();
     if (text.contains('certificate')) return certificate;
     if (text.contains('failed host lookup') || text.contains('nodename nor servname') || text.contains('no address')) {

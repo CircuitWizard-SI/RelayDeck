@@ -21,7 +21,7 @@ class LeakProtectionPanel extends ConsumerWidget {
     final subtitle = !vpn
         ? (zh ? '在快捷设置中切换到 VPN 模式' : 'Switch to VPN in Quick settings')
         : enabled
-        ? (zh ? '已启用 · 严格路由、加密 DNS、拦截 STUN' : 'On · Strict routes, encrypted DNS, STUN block')
+        ? (zh ? '已启用 · 严格路由、优先加密 DNS、拦截 STUN' : 'On · Strict routes, preferred DoH, STUN block')
         : (zh ? '降低 WebRTC 和 DNS 暴露风险' : 'Reduce WebRTC and DNS exposure');
     return RelaySurface(
       padding: EdgeInsets.zero,
@@ -68,8 +68,8 @@ class LeakProtectionPanel extends ConsumerWidget {
                           ),
                           Text(
                             zh
-                                ? '暂停直连分流，使用加密 DNS，并拦截识别到的 STUN。网页通话和局域网访问可能受影响。'
-                                : 'Pauses direct routing, uses encrypted DNS and blocks detected STUN. Browser calls and LAN access may be affected.',
+                                ? '暂停直连分流，优先通过 VPN 出口使用加密 DNS，并拦截识别到的 STUN。网页通话和局域网访问可能受影响。'
+                                : 'Pauses direct routing, prefers encrypted DNS through the VPN, and blocks detected STUN. Browser calls and LAN access may be affected.',
                           ),
                           const SizedBox(height: 12),
                           Text(
