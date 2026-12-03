@@ -3,11 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:hiddify/utils/utils.dart';
 
 abstract class Constants {
-  static const appName = "Hiddify";
-  static const githubUrl = "https://github.com/hiddify/hiddify-next";
-  static const licenseUrl = "https://github.com/hiddify/hiddify-next?tab=License-1-ov-file#readme";
-  static const githubReleasesApiUrl = "https://api.github.com/repos/hiddify/hiddify-app/releases";
-  static const githubLatestReleaseUrl = "https://github.com/hiddify/hiddify-app/releases/latest";
+  static const appName = "RelayDeck";
+  static const githubUrl = "https://github.com/CircuitWizard-SI/RelayDeck";
+  static const licenseUrl = "https://github.com/CircuitWizard-SI/RelayDeck/blob/relaydeck/LICENSE.md";
+  static const githubReleasesApiUrl = "https://api.github.com/repos/CircuitWizard-SI/RelayDeck/releases";
+  static const githubLatestReleaseUrl = "https://github.com/CircuitWizard-SI/RelayDeck/releases/latest";
   static const telegramChannelUrl = "https://t.me/hiddify";
   static const telegramChannelHandle = "@hiddify";
 

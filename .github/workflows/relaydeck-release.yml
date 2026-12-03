@@ -1,0 +1,129 @@
+name: RelayDeck builds
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.38.5'
+  CORE_VERSION: '5.9.15'
+  CHANNEL: prod
+
+jobs:
+  android:
+    name: Android APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358
+      - uses: subosito/flutter-action@fd55f4c5af5b953cc57a2be44cb082c8f6635e8e
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Get the pinned Android core
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --output android-core.tar.gz "https://github.com/hiddify/hiddify-core/releases/download/v$CORE_VERSION/hiddify-lib-android.tar.gz"
+          echo "f63b14e4ef2b88bdf893f25c42169c09074e38db03a8f26b64961406a8d22d5d  android-core.tar.gz" | sha256sum -c -
+          mkdir -p android/app/libs
+          tar -xzf android-core.tar.gz -C android/app/libs
+      - name: Get dependencies and generate sources
+        run: make common-prepare
+      - name: Check subscription and routing code
+        run: |
+          flutter analyze lib/features/home/widget/home_page.dart lib/features/profile/add/add_profile_modal.dart lib/core/router/bottom_sheets/bottom_sheets_notifier.dart
+          flutter test test/features/profile
+      - name: Set up APK signing
+        shell: bash
+        env:
+          APK_KEY: ${{ secrets.RELAYDECK_APK_KEY }}
+          APK_PASSWORD: ${{ secrets.RELAYDECK_APK_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$APK_KEY" && test -n "$APK_PASSWORD"
+          umask 077
+          printf '%s' "$APK_KEY" | base64 -d > "$RUNNER_TEMP/relaydeck.p12"
+          {
+            printf 'storeFile=%s\n' "$RUNNER_TEMP/relaydeck.p12"
+            printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=relaydeck\n' "$APK_PASSWORD" "$APK_PASSWORD"
+          } > android/key.properties
+      - name: Build and check APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter build apk --release --split-per-abi --target lib/main_prod.dart
+          mkdir -p out
+          for item in arm64-v8a:arm64 armeabi-v7a:arm7 x86_64:x86_64; do
+            abi=${item%:*}
+            name=${item#*:}
+            apk="out/RelayDeck-Android-$name.apk"
+            cp "build/app/outputs/flutter-apk/app-$abi-release.apk" "$apk"
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
+            "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > apk-badging.txt
+            grep -q "name='io.github.circuitwizard_si.relaydeck'" apk-badging.txt
+            grep -q "native-code: '$abi'" apk-badging.txt
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relaydeck-android
+          path: out/*.apk
+          if-no-files-found: error
+
+  windows:
+    name: Windows x64 installer
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@fd55f4c5af5b953cc57a2be44cb082c8f6635e8e
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Get the pinned Windows core
+        shell: pwsh
+        run: |
+          $uri = "https://github.com/hiddify/hiddify-core/releases/download/v$env:CORE_VERSION/hiddify-lib-windows-amd64.tar.gz"
+          curl.exe --fail --location --retry 3 --output windows-core.tar.gz $uri
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to download Windows core' }
+          if ((Get-FileHash windows-core.tar.gz).Hash -ne '96736e5c2cdc5c5ad74a0fc57927f5f3461c6b80cf7941527f8a2a6a763fd3e3') {
+            throw 'Windows core digest mismatch'
+          }
+          New-Item -ItemType Directory -Path hiddify-core/bin -Force | Out-Null
+          tar -xzf windows-core.tar.gz -C hiddify-core/bin
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to extract Windows core' }
+      - name: Get dependencies
+        run: flutter pub get
+      - name: Generate Dart sources
+        run: dart run build_runner build --delete-conflicting-outputs
+      - name: Generate translations
+        run: dart run slang
+      - name: Build Windows bundle
+        run: flutter build windows --release --target lib/main_prod.dart
+      - name: Package installer
+        shell: pwsh
+        run: |
+          $compiler = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path -LiteralPath $compiler)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+          & $compiler windows/relaydeck.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed' }
+          if (!(Test-Path -LiteralPath 'out/RelayDeck-Windows-Setup-x64.exe')) { throw 'Installer missing' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relaydeck-windows
+          path: out/RelayDeck-Windows-Setup-x64.exe
+          if-no-files-found: error

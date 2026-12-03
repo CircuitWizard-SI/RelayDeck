@@ -18,14 +18,16 @@ import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 class AddProfileModal extends HookConsumerWidget {
-  const AddProfileModal({super.key, this.url});
+  const AddProfileModal({super.key, this.url, this.manual = false});
   // static const warpConsentGiven = "warp_consent_given";
   final String? url;
+  final bool manual;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isLoading = ref.watch(addProfileNotifierProvider).isLoading;
     final currentWidget = ref.watch(addProfilePageNotifierProvider);
+    final showManualFirst = useState(manual);
     ref.listen(freeSwitchNotifierProvider, (_, _) {});
     // On Android TV the sheet serves the page a phone sends a link to, while it is open; each
     // link waits for the user to import it here.
@@ -55,9 +57,14 @@ class AddProfileModal extends HookConsumerWidget {
     return SafeArea(
       child: isLoading
           ? const ProfileLoading()
-          : switch (currentWidget) {
+          : switch (showManualFirst.value ? AddProfilePages.manual : currentWidget) {
               AddProfilePages.options => const AddProfileOptions(),
-              AddProfilePages.manual => const AddProfileManual(),
+              AddProfilePages.manual => AddProfileManual(
+                onBack: () {
+                  showManualFirst.value = false;
+                  ref.read(addProfilePageNotifierProvider.notifier).goOptions();
+                },
+              ),
             },
     );
   }
@@ -151,7 +158,9 @@ class AddProfileOptions extends HookConsumerWidget {
 }
 
 class AddProfileManual extends HookConsumerWidget {
-  const AddProfileManual({super.key});
+  const AddProfileManual({super.key, this.onBack});
+
+  final VoidCallback? onBack;
 
   String _genSliderText(Translations t, int sliderValue) {
     if (sliderValue == 0) {
@@ -198,7 +207,7 @@ class AddProfileManual extends HookConsumerWidget {
                 Expanded(child: Text(t.common.manually, style: theme.textTheme.headlineMedium)),
                 IconButton(
                   icon: const Icon(Icons.close),
-                  onPressed: () => ref.read(addProfilePageNotifierProvider.notifier).goOptions(),
+                  onPressed: onBack ?? () => ref.read(addProfilePageNotifierProvider.notifier).goOptions(),
                 ),
               ],
             ),

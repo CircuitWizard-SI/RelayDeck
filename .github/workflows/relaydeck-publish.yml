@@ -1,0 +1,52 @@
+name: Publish RelayDeck
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Completed RelayDeck build run ID for this commit
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    if: github.repository == 'CircuitWizard-SI/RelayDeck' && github.ref_name == 'relaydeck'
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_RUN: ${{ inputs.build_run }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check build provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" \
+            | jq -e --arg sha "$GITHUB_SHA" '.head_sha == $sha and .conclusion == "success" and (.path | startswith(".github/workflows/relaydeck-release.yml"))'
+      - uses: actions/download-artifact@v4
+        with:
+          name: relaydeck-windows
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          name: relaydeck-android
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+          path: out
+      - name: Publish packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version: \([0-9.]*\)+[0-9]*$/\1/p' pubspec.yaml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          cd out
+          sha256sum RelayDeck-Windows-Setup-x64.exe RelayDeck-Android-arm64.apk RelayDeck-Android-arm7.apk RelayDeck-Android-x86_64.apk > SHA256SUMS.txt
+          cd ..
+          gh release create "v$version" --target "$GITHUB_SHA" --title "RelayDeck $version" --notes-file RELEASE_NOTES.md out/*
