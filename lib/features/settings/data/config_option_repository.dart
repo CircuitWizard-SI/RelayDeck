@@ -12,6 +12,7 @@ import 'package:hiddify/features/crash_report/notifier/trace_session_notifier.da
 import 'package:hiddify/features/log/model/log_level.dart';
 import 'package:hiddify/features/profile/data/profile_parser.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
+import 'package:hiddify/features/settings/data/leak_protection.dart';
 import 'package:hiddify/features/settings/model/config_option_failure.dart';
 import 'package:hiddify/hiddifycore/generated/v2/config/route_rule.pb.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
@@ -21,6 +22,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 abstract class ConfigOptions {
+  static final leakProtection = PreferencesNotifier.create<bool, bool>(leakProtectionKey, false);
+
   static final serviceMode = PreferencesNotifier.create<ServiceMode, String>(
     "service-mode",
     ServiceMode.defaultMode,
@@ -608,7 +611,7 @@ abstract class ConfigOptions {
     final traceAfter = traceUntil == null ? null : ref.read(traceSessionProvider.notifier).levelBefore;
     final traceEnds = traceUntil != null && traceAfter != null && traceAfter != LogLevel.trace;
     // final reg = ref.watch(Preferences.region.notifier).raw();
-    return SingboxConfigOption(
+    final options = SingboxConfigOption(
       region: ref.watch(region).name,
       balancerStrategy: ref.watch(balancerStrategy),
       defaultProxy: ref.watch(defaultProxy),
@@ -703,6 +706,7 @@ abstract class ConfigOptions {
       ),
       routeRule: RouteRule(rules: ref.watch(rulesNotifierProvider)).toProto3Json()! as Map<String, dynamic>,
     );
+    return ref.watch(leakProtection) && leakProtectionAvailable(options) ? protectVpnOptions(options) : options;
   });
 }
 
@@ -723,7 +727,23 @@ class ConfigOptionRepository with ExceptionHandler, InfraLogger {
         (options) => Either.tryCatch(() {
           final own = options.toJson();
           final merged = ProfileParser.applyProfileOverride(options.toJson(), profileOverride);
-          return SingboxConfigOption.fromJson(keepOwnDnsBehindExtraSecurity(own, merged));
+          final protected = preferences.getBool(leakProtectionKey) == true && leakProtectionAvailable(options);
+          final effective = keepOwnDnsBehindExtraSecurity(own, merged);
+          if (protected) {
+            // Profile overrides cannot weaken the active VPN protection.
+            for (final key in [
+              'enable-tun',
+              'router-mode',
+              'strict-route',
+              'execute-config-as-is',
+              'route-rule',
+              'remote-dns-address',
+              'direct-dns-address',
+            ]) {
+              effective[key] = own[key];
+            }
+          }
+          return SingboxConfigOption.fromJson(effective);
         }, ConfigOptionFailure.unexpected),
       );
 

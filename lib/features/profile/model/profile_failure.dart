@@ -37,7 +37,7 @@ sealed class ProfileFailure with _$ProfileFailure, Failure {
       ProfileNotFoundFailure() => (type: t.errors.profiles.notFound, message: null),
       ProfileInvalidUrlFailure(:final message) => (type: t.errors.profiles.invalidUrl, message: message),
       ProfileInvalidConfigFailure(:final message, :final configOptionFailure) =>
-        configOptionFailure?.present(t) ?? (type: t.errors.profiles.invalidConfig, message: message),
+        configOptionFailure?.present(t) ?? (type: t.errors.profiles.invalidConfig, message: _configMessage(t, message)),
       ProfileCancelByUserFailure(:final message) => (type: t.errors.profiles.canceledByUser, message: message),
       ProfileDownloadFailure(:final problem, :final statusCode, :final detail) => _presentDownload(
         t,
@@ -46,6 +46,15 @@ sealed class ProfileFailure with _$ProfileFailure, Failure {
         detail,
       ),
     };
+  }
+
+  static String? _configMessage(TranslationsEn t, String? message) {
+    if (message == null || !RegExp(r'outbound/urltest\[[^\r\n]*\]:\s*missing tags').hasMatch(message)) {
+      return message;
+    }
+    return t.$meta.locale.languageCode == 'zh'
+        ? '订阅的自动测速组没有可用成员。请让服务商检查该策略组，或换用服务商提供的 Clash / Mihomo 或通用订阅。刷新失败时，原配置仍可使用。'
+        : 'A subscription speed-test group has no usable members. Ask the provider to check the group, or use their Clash / Mihomo or universal subscription. A failed refresh keeps the previous profile.';
   }
 
   /// The failure in plain words: the title, what happened, the things to try, then [detail].

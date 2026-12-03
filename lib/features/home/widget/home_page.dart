@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dartx/dartx.dart';
 import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
@@ -6,7 +8,10 @@ import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:hiddify/features/home/widget/connection_button.dart';
+import 'package:hiddify/features/home/widget/leak_protection_panel.dart';
 import 'package:hiddify/features/home/widget/local_proxy_hint.dart';
+import 'package:hiddify/features/home/widget/region_panel.dart';
+import 'package:hiddify/features/home/widget/relay_surface.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/profile/widget/profile_tile.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_card.dart';
@@ -18,73 +23,102 @@ class HomePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = relayTheme(Theme.of(context));
     final t = ref.watch(translationsProvider).requireValue;
     final activeProfile = ref.watch(activeProfileProvider);
     final sheets = ref.read(bottomSheetsNotifierProvider.notifier);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [Icon(Icons.route_rounded), Gap(10), Text(Constants.appName), Gap(8), AppVersionLabel()],
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.tune_rounded),
-            tooltip: t.pages.home.quickSettings,
-            onPressed: sheets.showQuickSettings,
+    return Theme(
+      data: theme,
+      child: Scaffold(
+        appBar: AppBar(
+          backgroundColor: theme.scaffoldBackgroundColor,
+          surfaceTintColor: Colors.transparent,
+          title: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.all(Radius.circular(9)),
+                child: Image(image: AssetImage('assets/images/relaydeck_logo.webp'), width: 31, height: 31),
+              ),
+              Gap(10),
+              Text(Constants.appName),
+              Gap(8),
+              AppVersionLabel(),
+            ],
           ),
-          const Gap(8),
-        ],
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: CustomScrollView(
-              physics: const ClampingScrollPhysics(),
-              slivers: [
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: colors.surfaceContainerLow,
-                            borderRadius: BorderRadius.circular(28),
-                            border: Border.all(color: colors.outlineVariant),
-                          ),
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 20),
-                            child: Column(children: [ConnectionButton(), ActiveProxyDelayIndicator()]),
-                          ),
-                        ),
-                        const Gap(16),
-                        if (activeProfile.valueOrNull case final profile?) ProfileTile(profile: profile, isMain: true),
-                        const ActiveProxyFooter(),
-                        const Gap(12),
-                        FilledButton.tonalIcon(
-                          key: const ValueKey('profile_add_button'),
-                          icon: const Icon(Icons.link_rounded),
-                          label: Text(t.pages.profiles.add),
-                          onPressed: () => sheets.showAddProfile(manual: true),
-                        ),
-                        TextButton.icon(
-                          icon: const Icon(Icons.list_alt_rounded),
-                          label: Text(t.pages.profiles.title),
-                          onPressed: sheets.showProfilesOverview,
-                        ),
-                        const Center(child: LocalProxyHint()),
-                      ],
-                    ),
-                  ),
-                ),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.tune_rounded),
+              tooltip: t.pages.home.quickSettings,
+              onPressed: sheets.showQuickSettings,
+            ),
+            const Gap(8),
+          ],
+        ),
+        body: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(.15, -.68),
+              radius: 1.1,
+              colors: [
+                if (theme.brightness == Brightness.dark) const Color(0xff30204c) else const Color(0xffede3ff),
+                theme.scaffoldBackgroundColor,
               ],
+            ),
+          ),
+          child: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: CustomScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  slivers: [
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const RelaySurface(
+                              padding: EdgeInsets.fromLTRB(16, 16, 16, 20),
+                              child: Column(
+                                children: [ConnectionButton(relayStyle: true), Gap(4), ActiveProxyDelayIndicator()],
+                              ),
+                            ),
+                            const Gap(16),
+                            if (Platform.isAndroid || Platform.isWindows) ...[
+                              const LeakProtectionPanel(),
+                              const Gap(12),
+                            ],
+                            if (activeProfile.valueOrNull case final profile?) ...[
+                              RegionPanel(key: ValueKey(profile.id), profileId: profile.id),
+                              const Gap(12),
+                              ProfileTile(profile: profile, isMain: true),
+                            ],
+                            const ActiveProxyFooter(),
+                            const Gap(12),
+                            FilledButton.tonalIcon(
+                              key: const ValueKey('profile_add_button'),
+                              icon: const Icon(Icons.link_rounded),
+                              label: Text(t.pages.profiles.add),
+                              onPressed: () => sheets.showAddProfile(manual: true),
+                            ),
+                            TextButton.icon(
+                              icon: const Icon(Icons.list_alt_rounded),
+                              label: Text(t.pages.profiles.title),
+                              onPressed: sheets.showProfilesOverview,
+                            ),
+                            const Center(child: LocalProxyHint()),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),

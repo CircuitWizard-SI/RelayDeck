@@ -179,7 +179,10 @@ class VPNService : VpnService(), PlatformInterfaceWrapper {
                 }
             }
 
-            if (Settings.perAppProxyEnabled) {
+            if (Settings.leakProtection) {
+                // Keep all other apps in the VPN, even if split tunnelling was configured.
+                addExcludePackage(builder, packageName)
+            } else if (Settings.perAppProxyEnabled) {
                 val appList = Settings.perAppProxyList
                 if (Settings.perAppProxyMode == PerAppProxyMode.INCLUDE) {
                     appList.forEach {

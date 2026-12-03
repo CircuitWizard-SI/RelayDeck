@@ -42,8 +42,8 @@ jobs:
         run: make common-prepare
       - name: Check subscription and routing code
         run: |
-          flutter analyze lib/features/home/widget/home_page.dart lib/features/profile/add/add_profile_modal.dart lib/core/router/bottom_sheets/bottom_sheets_notifier.dart
-          flutter test test/features/profile
+          flutter analyze lib/features/home lib/features/proxy/region lib/features/profile/add/add_profile_modal.dart lib/features/settings/data/leak_protection.dart lib/core/router/bottom_sheets/bottom_sheets_notifier.dart
+          flutter test test/features/profile test/features/proxy/region_strategy_test.dart test/features/settings/data/leak_protection_test.dart
       - name: Set up APK signing
         shell: bash
         env:

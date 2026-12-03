@@ -108,6 +108,11 @@ class PlatformSettingsHandler : FlutterPlugin, MethodChannel.MethodCallHandler, 
     @SuppressLint("BatteryLife")
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "open_vpn_settings" -> result.answerNow(call.method) {
+                val host = activity ?: error("No activity to open VPN settings")
+                host.startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS))
+                true
+            }
             Trigger.IsIgnoringBatteryOptimizations.method -> {
                 result.answerNow(call.method) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {

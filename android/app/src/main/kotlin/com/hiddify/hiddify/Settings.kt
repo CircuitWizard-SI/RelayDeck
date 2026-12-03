@@ -33,6 +33,9 @@ object Settings {
             preferences.getString(SettingsKey.PER_APP_PROXY_MODE, PerAppProxyMode.OFF) != PerAppProxyMode.OFF
         )
 
+    val leakProtection: Boolean
+        get() = preferences.getBoolean("flutter.relaydeck-leak-protection", false)
+
     val perAppProxyList: List<String>
         get() {
             val stringValue = if (perAppProxyMode == PerAppProxyMode.INCLUDE) {

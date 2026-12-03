@@ -19,6 +19,7 @@ import 'package:hiddify/features/connection/model/connection_failure.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/home/widget/eclipse_button_painter.dart';
+import 'package:hiddify/features/home/widget/relay_power_button.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/proxy/model/connection_health.dart';
@@ -52,7 +53,9 @@ _Look _lookOf(AsyncValue<ConnectionStatus> status) => switch (status) {
 };
 
 class ConnectionButton extends HookConsumerWidget {
-  const ConnectionButton({super.key});
+  const ConnectionButton({super.key, this.relayStyle = false});
+
+  final bool relayStyle;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -146,6 +149,17 @@ class ConnectionButton extends HookConsumerWidget {
       // stills the whole button.
       reduceFlow: ref.watch(Preferences.reduceAnimations),
     );
+    if (relayStyle) {
+      return RelayPowerButton(
+        title: button.label,
+        connected: look == _Look.connected && !degraded,
+        transitioning: status.valueOrNull?.isSwitching == true || look == _Look.waiting,
+        reduceMotion: button.reduceFlow,
+        onPressed: onTap,
+        onErrorDetails: button.onErrorDetails,
+        errorDetailsLabel: button.errorDetailsLabel,
+      );
+    }
     return button;
   }
 
@@ -322,7 +336,9 @@ class _ConnectionButton extends HookWidget {
     final leftConnected = useRef(-10.0);
     if (change.value.look != eclipseLook || change.value.color != buttonColor) {
       final last = change.value;
-      if (last.look == EclipseLook.connected && eclipseLook != EclipseLook.connected) leftConnected.value = now();
+      if (last.look == EclipseLook.connected && eclipseLook != EclipseLook.connected) {
+        leftConnected.value = now();
+      }
       final eased = Color.lerp(last.previousColor, last.color, ((now() - last.at) / .45).clamp(0.0, 1.0))!;
       // the app opening on a tunnel that is already up, or connected coming back
       // after a moment away, skips the connect animation instead of replaying it

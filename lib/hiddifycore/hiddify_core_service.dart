@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter/foundation.dart';
@@ -71,15 +72,45 @@ class HiddifyCoreService with InfraLogger {
 
   TaskEither<String, Unit> validateConfigByPath(String path, String tempPath, bool debug) {
     return TaskEither(() async {
-      try {
-        final response = await core.fgClient.parse(ParseRequest(tempPath: tempPath, configPath: path, debug: false));
+      final request = ParseRequest(tempPath: tempPath, debug: debug);
+      Future<Either<String, Unit>> parse() async {
+        final response = await core.fgClient.parse(request);
         if (response.responseCode != ResponseCode.OK) return left("${response.responseCode} ${response.message}");
-      } catch (e) {
-        await setup().run();
-        final response = await core.fgClient.parse(ParseRequest(tempPath: tempPath, configPath: path, debug: false));
-        if (response.responseCode != ResponseCode.OK) return left("${response.responseCode} ${response.message}");
+        final config = jsonDecode(response.content);
+        if (config is Map && config['outbounds'] is List) {
+          for (final outbound in config['outbounds'] as List) {
+            if (outbound is Map &&
+                outbound['type'] == 'urltest' &&
+                (outbound['outbounds'] == null ||
+                    outbound['outbounds'] is List && (outbound['outbounds'] as List).isEmpty)) {
+              return left('initialize outbound/urltest[]: missing tags');
+            }
+          }
+        }
+        // Keep the previously working profile until the replacement has passed validation.
+        final staged = File('$tempPath.validated');
+        try {
+          await staged.writeAsString(response.content, flush: true);
+          await staged.rename(path);
+        } finally {
+          if (await staged.exists()) await staged.delete();
+        }
+        return right(unit);
       }
-      return right(unit);
+
+      try {
+        return await parse();
+      } on GrpcError catch (error) {
+        if (!isCoreGoneError(error)) return left(error.message ?? error.toString());
+        final initialized = await setup().run();
+        return initialized.match((message) => Future.value(left(message)), (_) async {
+          try {
+            return await parse();
+          } on GrpcError catch (retryError) {
+            return left(retryError.message ?? retryError.toString());
+          }
+        });
+      }
     });
   }
 
@@ -449,11 +480,10 @@ class HiddifyCoreService with InfraLogger {
     });
   }
 
-  // Stream<List<OutboundGroup>> watchGroups() async* {
-  //   loggy.debug("watching groups");
-  //   yield* core.bgClient.outboundsInfo(Empty()).map((event) => event.items);
-  //   // res?.cancel();
-  // }
+  Stream<List<OutboundGroup>> watchStrategyGroups() async* {
+    if (!core.isInitialized()) throw StateError('Core is not initialized');
+    yield* core.bgClient.outboundsInfo(Empty()).cancelOnUnsubscribe.map((event) => event.items);
+  }
 
   Stream<OutboundGroup?> watchGroup() async* {
     loggy.debug("watching group");
