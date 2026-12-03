@@ -28,12 +28,47 @@ typedef ServiceCheck = ({ServiceReachability status, int? ms, int? httpStatus});
 typedef NetworkCheck = ({Map<String, ServiceCheck> services, ExitIp? exit, LinkQuality quality});
 
 class ExitIp {
-  const ExitIp({required this.ip, required this.type, this.organization, this.asn, this.country});
+  const ExitIp({
+    required this.ip,
+    required this.type,
+    this.organization,
+    this.asn,
+    this.country,
+    this.riskScore,
+    this.isBroadcast,
+    this.source = 'ident.me',
+  });
   final String ip;
   final ExitIpType type;
   final String? organization;
   final int? asn;
   final String? country;
+  final int? riskScore;
+  final bool? isBroadcast;
+  final String source;
+
+  static ExitIp? fromIpPure(Object? response) {
+    if (response is! Map || response['ip'] is! String) return null;
+    final ip = response['ip'] as String;
+    if (InternetAddress.tryParse(ip) == null) return null;
+    final type = switch (response['isResidential']) {
+      true => ExitIpType.residential,
+      false => ExitIpType.hosting,
+      _ => ExitIpType.unknown,
+    };
+    final score = response['fraudScore'];
+    final broadcast = response['isBroadcast'];
+    return ExitIp(
+      ip: ip,
+      type: type,
+      organization: response['asOrganization'] is String ? response['asOrganization'] as String : null,
+      asn: response['asn'] is int ? response['asn'] as int : null,
+      country: response['country'] is String ? response['country'] as String : null,
+      riskScore: score is int && score >= 0 && score <= 100 ? score : null,
+      isBroadcast: broadcast is bool ? broadcast : null,
+      source: 'IPPure',
+    );
+  }
 
   static ExitIp? fromIdentMe(Object? response) {
     if (response is! Map || response['ip'] is! String) return null;
@@ -157,15 +192,21 @@ class NetworkProbe {
   }
 
   Future<ExitIp?> _exitIp() async {
-    try {
-      return await _readExitIp().timeout(_requestTimeout);
-    } catch (_) {
-      return null;
+    Future<Object?> lookup(Uri url) async {
+      try {
+        return await _readIpJson(url).timeout(_requestTimeout);
+      } catch (_) {
+        return null;
+      }
     }
+
+    final ipPure = ExitIp.fromIpPure(await lookup(Uri.https('my.ippure.com', '/v1/info')));
+    if (ipPure != null || _closed) return ipPure;
+    return ExitIp.fromIdentMe(await lookup(Uri.https('ident.me', '/json')));
   }
 
-  Future<ExitIp?> _readExitIp() async {
-    final request = await _client.getUrl(Uri.https('ident.me', '/json'));
+  Future<Object?> _readIpJson(Uri url) async {
+    final request = await _client.getUrl(url);
     request.followRedirects = false;
     request.persistentConnection = false;
     final response = await request.close();
@@ -178,6 +219,6 @@ class NetworkProbe {
       if (bytes.length + chunk.length > 16 * 1024) return null;
       bytes.addAll(chunk);
     }
-    return ExitIp.fromIdentMe(jsonDecode(utf8.decode(bytes)));
+    return jsonDecode(utf8.decode(bytes));
   }
 }

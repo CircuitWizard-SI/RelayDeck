@@ -47,6 +47,21 @@ void main() {
     expect(ExitIp.fromIdentMe({'ip': 'not an IP', 'type': 'hosting'}), isNull);
   });
 
+  test('keeps the IPPure classification and its risk and broadcast attributes', () {
+    final result = ExitIp.fromIpPure({
+      'ip': '2001:db8::1',
+      'isResidential': false,
+      'asn': 64496,
+      'fraudScore': 28,
+      'isBroadcast': true,
+    });
+    expect(result?.type, ExitIpType.hosting);
+    expect(result?.riskScore, 28);
+    expect(result?.isBroadcast, true);
+    expect(result?.source, 'IPPure');
+    expect(ExitIp.fromIpPure({'ip': '192.0.2.7'})?.type, ExitIpType.unknown);
+  });
+
   test('keeps failed HTTPS samples separate from latency', () {
     final quality = LinkQuality([200, null, 120, 170, null]);
     expect(quality.received, 3);

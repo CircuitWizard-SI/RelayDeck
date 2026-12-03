@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/home/data/network_check_provider.dart';
 import 'package:hiddify/features/home/data/network_probe.dart';
+import 'package:hiddify/features/home/widget/ippure_checks_page.dart';
 import 'package:hiddify/features/home/widget/relay_surface.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
@@ -123,7 +124,13 @@ class _ServiceStatusSheetState extends ConsumerState<_ServiceStatusSheet> {
                 onPressed: !starting && availability == NetworkProbeAvailability.ready ? _start : null,
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.open_in_new_rounded),
+              label: Text(_copy(context, 'IPPure 专项测试', 'IPPure tests')),
+              onPressed: () => openIpPureChecks(context),
+            ),
+            const SizedBox(height: 12),
             if (starting) ...[
               if (MediaQuery.disableAnimationsOf(context))
                 Text(_copy(context, '正在检测…', 'Checking…'))
@@ -201,7 +208,7 @@ class _ExitMetrics extends StatelessWidget {
                 if (exit.asn case final asn?) 'AS$asn',
                 if (exit.organization case final org?) org,
                 if (exit.country case final country?) country,
-                'ident.me',
+                exit.source,
               ].join(' · '),
             ),
           ],

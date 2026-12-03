@@ -6,6 +6,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   app_links
   battery_plus
   dynamic_color
+  flutter_inappwebview_windows
   screen_retriever_windows
   sentry_flutter
   share_plus
