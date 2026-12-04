@@ -27,7 +27,7 @@ class TileService : TileService(), ServiceConnection.Callback {
 
     override fun onServiceStatusChanged(status: Status) {
         qsTile?.apply {
-            icon = Icon.createWithResource(this@TileService, R.drawable.ic_relaydeck_shield)
+            icon = Icon.createWithResource(this@TileService, R.drawable.ic_relaydeck_mark)
             state =
                 when (status) {
                     Status.Started -> Tile.STATE_ACTIVE

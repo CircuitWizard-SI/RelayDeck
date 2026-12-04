@@ -179,41 +179,32 @@ class VPNService : VpnService(), PlatformInterfaceWrapper {
                 }
             }
 
-        }
-
-        // RelayDeck's WebView must use the VPN too. Only the core's transport
-        // sockets bypass it via protect(fd).
-        if (options.autoRoute && !Settings.leakProtection) {
-        if (Settings.perAppProxyEnabled) {
-            val appList = Settings.perAppProxyList
-            if (Settings.perAppProxyMode == PerAppProxyMode.INCLUDE) {
-                appList.forEach {
-                    addIncludePackage(builder,it)
+            if (Settings.leakProtection) {
+                // The core shares RelayDeck's UID. Keep its control and bootstrap
+                // traffic out of the tunnel while capturing all other apps.
+                addExcludePackage(builder, packageName)
+            } else if (Settings.perAppProxyEnabled) {
+                val appList = Settings.perAppProxyList
+                if (Settings.perAppProxyMode == PerAppProxyMode.INCLUDE) {
+                    appList.forEach { addIncludePackage(builder, it) }
+                } else {
+                    appList.forEach { addExcludePackage(builder, it) }
+                    addExcludePackage(builder, packageName)
                 }
             } else {
-                appList.forEach {
-                    addExcludePackage(builder,it)
-                }
-                addExcludePackage(builder,packageName)
-            }
-        } else {
-            val includePackage = options.includePackage
-            if (includePackage.hasNext()) {
-                while (includePackage.hasNext()) {
-                    addIncludePackage(builder,includePackage.next())
-                }
-            }else {
-                val excludePackage = options.excludePackage
-                if (excludePackage.hasNext()) {
+                val includePackage = options.includePackage
+                if (includePackage.hasNext()) {
+                    while (includePackage.hasNext()) {
+                        addIncludePackage(builder, includePackage.next())
+                    }
+                } else {
+                    val excludePackage = options.excludePackage
                     while (excludePackage.hasNext()) {
                         addExcludePackage(builder, excludePackage.next())
                     }
+                    addExcludePackage(builder, packageName)
                 }
-
-                addExcludePackage(builder, packageName)
             }
-
-        }
         }
 
         if (options.isHTTPProxyEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

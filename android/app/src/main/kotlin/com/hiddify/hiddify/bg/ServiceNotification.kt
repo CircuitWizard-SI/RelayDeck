@@ -88,7 +88,7 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
             .setShowWhen(false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setSmallIcon(R.drawable.ic_relaydeck_shield)
+            .setSmallIcon(R.drawable.ic_relaydeck_mark)
             .setLargeIcon(service.getDrawable(R.mipmap.ic_launcher_round)?.toBitmap(128, 128))
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(

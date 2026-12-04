@@ -8,6 +8,7 @@ import 'package:hiddify/features/home/data/network_check_provider.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 enum _IpPureTest {
   purity('/', '/en/', 'IP 纯净度', 'IP quality'),
@@ -26,6 +27,8 @@ enum _IpPureTest {
   final String englishPath;
   final String zh;
   final String en;
+
+  Uri url(bool chinese) => Uri.https('ippure.com', chinese ? path : englishPath);
 }
 
 Future<void> openIpPureChecks(BuildContext context) =>
@@ -67,11 +70,11 @@ class _IpPureChecksPageState extends ConsumerState<_IpPureChecksPage> {
       message = zh ? '应用内测试支持 Android 和 Windows。' : 'In-app tests are available on Android and Windows.';
     } else if (current.connected && !current.protectedVpn) {
       message = zh
-          ? '请断开连接，切换到 VPN 模式并开启「防泄露」，再重新连接。这样内置浏览器的 WebRTC 流量也会经过 VPN。'
-          : 'Disconnect, switch to VPN mode, and turn on Leak protection before reconnecting. This routes the embedded browser’s WebRTC traffic into the VPN.';
-    } else if (current.connected && !current.proxyReady) {
+          ? '请断开连接，切换到 VPN 模式并开启「防泄露」，再重新连接进行检测。'
+          : 'Disconnect, switch to VPN mode, and turn on Leak protection before reconnecting to run these tests.';
+    } else if (current.connected && !Platform.isAndroid && !current.proxyReady) {
       message = zh ? '请先在服务状态中开启本机代理。' : 'Enable the local proxy in Service status first.';
-    } else if (current.connected && current.proxyAuth) {
+    } else if (current.connected && !Platform.isAndroid && current.proxyAuth) {
       message = zh
           ? '应用内浏览器需要无需密码的本机代理。可在入站设置中调整后重连。'
           : 'The embedded browser needs a local proxy without authentication. Change the inbound setting and reconnect.';
@@ -84,9 +87,50 @@ class _IpPureChecksPageState extends ConsumerState<_IpPureChecksPage> {
           ? Center(
               child: Padding(padding: const EdgeInsets.all(20), child: Text(message)),
             )
+          : Platform.isAndroid && current.connected
+          ? _AndroidVpnTests(zh: zh)
           : _IpPureBrowser(key: ValueKey(current), route: current, zh: zh),
     );
   }
+}
+
+// The Android client's UID is excluded so the core can reach the network.
+// WebView can send WebRTC outside an HTTP proxy, so use a browser inside the VPN.
+class _AndroidVpnTests extends ConsumerWidget {
+  const _AndroidVpnTests({required this.zh});
+
+  final bool zh;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => ListView(
+    padding: const EdgeInsets.all(16),
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+        child: Text(zh ? '检测将在系统浏览器中打开，请保持 VPN 连接。' : 'Tests open in your browser. Keep the VPN connected.'),
+      ),
+      for (final test in _IpPureTest.values)
+        ListTile(
+          title: Text(zh ? test.zh : test.en),
+          trailing: const Icon(Icons.open_in_new_rounded),
+          onTap: () async {
+            final route = ref.read(_browserRouteProvider);
+            if (!route.connected || !route.protectedVpn) return;
+            var opened = false;
+            try {
+              opened = await launchUrl(test.url(zh), mode: LaunchMode.externalApplication);
+            } on Exception {
+              // Android may have no registered browser.
+            }
+            if (!opened && context.mounted) {
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(SnackBar(content: Text(zh ? '无法打开系统浏览器。' : 'Unable to open your browser.')));
+            }
+          },
+        ),
+    ],
+  );
 }
 
 class _IpPureBrowser extends StatefulWidget {
@@ -108,12 +152,8 @@ class _IpPureBrowserState extends State<_IpPureBrowser> {
   var _loading = true;
   String? _error;
 
-  // Android WebView proxy configuration is process-wide. Serialize setup and clearing
-  // so a disposed page cannot overwrite the next page's proxy.
-  static Future<void> _androidProxyOperation = Future.value();
-
   String _copy(String zh, String en) => widget.zh ? zh : en;
-  WebUri get _url => WebUri('https://ippure.com${widget.zh ? _test.path : _test.englishPath}');
+  WebUri get _url => WebUri.uri(_test.url(widget.zh));
 
   @override
   void initState() {
@@ -124,23 +164,7 @@ class _IpPureBrowserState extends State<_IpPureBrowser> {
   Future<void> _start() async {
     try {
       final route = widget.route;
-      if (Platform.isAndroid && route.connected) {
-        final prepare = _androidProxyOperation.then((_) async {
-          if (!mounted) return;
-          if (!await WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
-            throw UnsupportedError('Android WebView proxy override unavailable');
-          }
-          if (!mounted) return;
-          await ProxyController.instance().setProxyOverride(
-            settings: ProxySettings(
-              proxyRules: [ProxyRule(url: 'http://127.0.0.1:${route.port}')],
-              bypassRules: ['<-loopback>'],
-            ),
-          );
-        });
-        _androidProxyOperation = prepare.catchError((Object _) {});
-        await prepare;
-      } else if (Platform.isWindows) {
+      if (Platform.isWindows) {
         final version = await WebViewEnvironment.getAvailableVersion();
         if (version == null) throw UnsupportedError('WebView2 runtime unavailable');
         if (!mounted) return;
@@ -161,8 +185,6 @@ class _IpPureBrowserState extends State<_IpPureBrowser> {
           return;
         }
         _environment = env;
-      } else if (Platform.isAndroid) {
-        await _androidProxyOperation;
       }
 
       if (mounted) setState(() => _ready = true);
@@ -190,11 +212,6 @@ class _IpPureBrowserState extends State<_IpPureBrowser> {
 
   @override
   void dispose() {
-    if (Platform.isAndroid && widget.route.connected) {
-      _androidProxyOperation = _androidProxyOperation
-          .then((_) => ProxyController.instance().clearProxyOverride())
-          .catchError((Object _) {});
-    }
     if (Platform.isWindows) {
       final env = _environment;
       final data = _webData;
