@@ -179,41 +179,41 @@ class VPNService : VpnService(), PlatformInterfaceWrapper {
                 }
             }
 
-            if (Settings.leakProtection) {
-                // Keep all other apps in the VPN, even if split tunnelling was configured.
-                addExcludePackage(builder, packageName)
-            } else if (Settings.perAppProxyEnabled) {
-                val appList = Settings.perAppProxyList
-                if (Settings.perAppProxyMode == PerAppProxyMode.INCLUDE) {
-                    appList.forEach {
-                        addIncludePackage(builder,it)
-                    }
-//                    addIncludePackage(builder,packageName)
-                } else {
-                    appList.forEach {
-                        addExcludePackage(builder,it)
-                    }
-                    addExcludePackage(builder,packageName)
+        }
+
+        // RelayDeck's WebView must use the VPN too. Only the core's transport
+        // sockets bypass it via protect(fd).
+        if (options.autoRoute && !Settings.leakProtection) {
+        if (Settings.perAppProxyEnabled) {
+            val appList = Settings.perAppProxyList
+            if (Settings.perAppProxyMode == PerAppProxyMode.INCLUDE) {
+                appList.forEach {
+                    addIncludePackage(builder,it)
                 }
             } else {
-                val includePackage = options.includePackage
-                if (includePackage.hasNext()) {
-                    while (includePackage.hasNext()) {
-                        addIncludePackage(builder,includePackage.next())
-                    }
-                    //                    addIncludePackage(builder,packageName)
-                }else {
-                    val excludePackage = options.excludePackage
-                    if (excludePackage.hasNext()) {
-                        while (excludePackage.hasNext()) {
-                            addExcludePackage(builder, excludePackage.next())
-                        }
-                    }
-
-                    addExcludePackage(builder, packageName)
+                appList.forEach {
+                    addExcludePackage(builder,it)
                 }
-                
+                addExcludePackage(builder,packageName)
             }
+        } else {
+            val includePackage = options.includePackage
+            if (includePackage.hasNext()) {
+                while (includePackage.hasNext()) {
+                    addIncludePackage(builder,includePackage.next())
+                }
+            }else {
+                val excludePackage = options.excludePackage
+                if (excludePackage.hasNext()) {
+                    while (excludePackage.hasNext()) {
+                        addExcludePackage(builder, excludePackage.next())
+                    }
+                }
+
+                addExcludePackage(builder, packageName)
+            }
+
+        }
         }
 
         if (options.isHTTPProxyEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

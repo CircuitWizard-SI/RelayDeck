@@ -77,14 +77,17 @@ class HiddifyCoreService with InfraLogger {
       Future<Either<String, Unit>> parse() async {
         final response = await core.fgClient.parse(request);
         if (response.responseCode != ResponseCode.OK) return left("${response.responseCode} ${response.message}");
-        const emptyGroupError = 'initialize outbound/urltest[]: missing tags';
-        final compatible = removeEmptySpeedTestGroups(response.content);
-        if (compatible == null) return left(emptyGroupError);
+        final repair = repairEmptySpeedTestGroups(response.content);
+        final compatible = repair.content;
+        if (compatible == null) return left(repair.failure!.code);
         var content = response.content;
         if (compatible != content) {
           final checked = await core.fgClient.parse(ParseRequest(content: compatible, debug: debug));
           if (checked.responseCode != ResponseCode.OK) return left("${checked.responseCode} ${checked.message}");
-          if (removeEmptySpeedTestGroups(checked.content) != checked.content) return left(emptyGroupError);
+          final verified = repairEmptySpeedTestGroups(checked.content);
+          if (verified.content != checked.content) {
+            return left((verified.failure ?? SpeedTestCompatibilityFailure.revalidation).code);
+          }
           content = checked.content;
         }
         // Keep the previously working profile until the replacement has passed validation.

@@ -31,13 +31,14 @@ enum _IpPureTest {
 Future<void> openIpPureChecks(BuildContext context) =>
     Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const _IpPureChecksPage()));
 
-typedef _BrowserRoute = ({bool connected, bool proxyReady, int port, bool proxyAuth});
+typedef _BrowserRoute = ({bool connected, bool protectedVpn, bool proxyReady, int port, bool proxyAuth});
 
 final _browserRouteProvider = Provider.autoDispose<_BrowserRoute>((ref) {
   final connected = ref.watch(serviceRunningProvider);
   final mode = ref.watch(ConfigOptions.serviceMode);
   return (
     connected: connected,
+    protectedVpn: mode == ServiceMode.tun && ref.watch(ConfigOptions.leakProtection),
     proxyReady: ref.watch(networkProbeAvailabilityProvider) == NetworkProbeAvailability.ready,
     port: ref.watch(ConfigOptions.mixedPort),
     proxyAuth: mode != ServiceMode.systemProxy && ref.watch(ConfigOptions.localProxyAuth),
@@ -59,19 +60,24 @@ class _IpPureChecksPageState extends ConsumerState<_IpPureChecksPage> {
     final zh = Localizations.localeOf(context).languageCode == 'zh';
     final current = ref.watch(_browserRouteProvider);
     final openedConnected = _openedConnected;
-    final message = switch (current) {
-      (connected: false, proxyReady: _, port: _, proxyAuth: _) when openedConnected =>
-        zh ? '线路已断开，重新连接后可继续测试。' : 'The route disconnected. Reconnect to continue testing.',
-      _ when !Platform.isAndroid && !Platform.isWindows =>
-        zh ? '应用内测试支持 Android 和 Windows。' : 'In-app tests are available on Android and Windows.',
-      (connected: true, proxyReady: false, port: _, proxyAuth: _) =>
-        zh ? '请先在服务状态中开启本机代理。' : 'Enable the local proxy in Service status first.',
-      (connected: true, proxyReady: true, port: _, proxyAuth: true) =>
-        zh
-            ? '应用内浏览器需要无需密码的本机代理。可在入站设置中调整后重连。'
-            : 'The embedded browser needs a local proxy without authentication. Change the inbound setting and reconnect.',
-      _ => null,
-    };
+    final String? message;
+    if (!current.connected && openedConnected) {
+      message = zh ? '线路已断开，重新连接后可继续测试。' : 'The route disconnected. Reconnect to continue testing.';
+    } else if (!Platform.isAndroid && !Platform.isWindows) {
+      message = zh ? '应用内测试支持 Android 和 Windows。' : 'In-app tests are available on Android and Windows.';
+    } else if (Platform.isAndroid && current.connected && !current.protectedVpn) {
+      message = zh
+          ? '请断开连接，切换到 VPN 模式并开启「防泄露」，再重新连接。这样内置浏览器的 WebRTC 流量也会经过 VPN。'
+          : 'Disconnect, switch to VPN mode, and turn on Leak protection before reconnecting. This routes the embedded browser’s WebRTC traffic into the VPN.';
+    } else if (current.connected && !current.proxyReady) {
+      message = zh ? '请先在服务状态中开启本机代理。' : 'Enable the local proxy in Service status first.';
+    } else if (current.connected && current.proxyAuth) {
+      message = zh
+          ? '应用内浏览器需要无需密码的本机代理。可在入站设置中调整后重连。'
+          : 'The embedded browser needs a local proxy without authentication. Change the inbound setting and reconnect.';
+    } else {
+      message = null;
+    }
     return Scaffold(
       appBar: AppBar(title: Text(zh ? 'IPPure 专项测试' : 'IPPure tests')),
       body: message != null
@@ -140,7 +146,8 @@ class _IpPureBrowserState extends State<_IpPureBrowser> {
         if (!mounted) return;
         final data = await Directory.systemTemp.createTemp('relaydeck-ippure-');
         final args = route.connected
-            ? '--proxy-server=http://127.0.0.1:${route.port} --proxy-bypass-list=<-loopback>'
+            ? '--proxy-server=http://127.0.0.1:${route.port} --proxy-bypass-list=<-loopback> '
+                  '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'
             : '';
         _webData = data;
         final env = await WebViewEnvironment.create(
