@@ -28,6 +28,8 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_4
+          cores: 2
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
           disable-animations: true
           emulator-boot-timeout: 220
           script: bash scripts/android-vpn-qa.sh

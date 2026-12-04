@@ -44,7 +44,7 @@ def tap(pattern, optional=False, timeout=20):
 def wait_for_profile():
     for _ in range(9):
         try:
-            if any('Active profile name' in label and ('VPN-QA' in label or 'Regression QA' in label) for label, _ in ui()):
+            if any('Active profile name' in label or label.startswith('Choose region') for label, _ in ui()):
                 return
         except (subprocess.CalledProcessError, ET.ParseError):
             pass
@@ -61,12 +61,13 @@ def configure():
     for name, kind, value in [
         ('flutter.connection-test-url', 'string', 'http://192.0.2.99:18314/probe'),
         ('flutter.relaydeck-leak-protection', 'boolean', 'true'),
+        ('flutter.mtu', 'int', '1500'),
     ]:
         for entry in list(preferences):
             if entry.get('name') == name:
                 preferences.remove(entry)
         entry = ET.SubElement(preferences, kind, name=name)
-        if kind == 'boolean':
+        if kind in ('boolean', 'int'):
             entry.set('value', value)
         else:
             entry.text = value
@@ -82,7 +83,7 @@ def main():
     tap(r'^Start$', optional=True, timeout=12)
     if stage == 'baseline':
         tap(r'^Ignore$', optional=True, timeout=8)
-    if not any('Active profile name' in label for label, _ in ui()):
+    if not any('Active profile name' in label or label.startswith('Choose region') for label, _ in ui()):
         query = urlencode({'url': 'http://10.0.2.2:18311/qa.json', 'name': 'VPN-QA'})
         link = shlex.quote('relaydeck://import?' + query)
         print(shell(f'am start -a android.intent.action.VIEW -d {link} {PKG}').decode())
@@ -90,6 +91,7 @@ def main():
         wait_for_profile()
     configure()
     start()
+    shell('appops', 'set', PKG, 'ACTIVATE_VPN', 'allow')
     tap(r'^Tap to connect')
     tap(r'^OK$|^Allow$', optional=True, timeout=10)
     time.sleep(8)
@@ -99,6 +101,7 @@ def main():
         raise RuntimeError('No Android VPN transport')
     messages = shell('dumpsys', 'notification').decode()
     Path(f'{stage}-notification.log').write_text(messages)
+    print('VPN active, checking browser via the selected node')
     shell('cmd', 'statusbar', 'expand-notifications')
     time.sleep(1)
     Path(f'{stage}-notification.png').write_bytes(adb('exec-out', 'screencap', '-p'))
