@@ -7,6 +7,7 @@ import 'package:hiddify/features/home/widget/relay_surface.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:simple_icons/simple_icons.dart';
 
 bool _zh(BuildContext context) => Localizations.localeOf(context).languageCode == 'zh';
 String _copy(BuildContext context, String zh, String en) => _zh(context) ? zh : en;
@@ -247,6 +248,55 @@ String _ipType(BuildContext context, ExitIpType type) => switch (type) {
   ExitIpType.unknown => _copy(context, '类型未知', 'Unknown type'),
 };
 
+const _serviceIcons = {
+  'Google': SimpleIcons.google,
+  'GitHub': SimpleIcons.github,
+  'YouTube': SimpleIcons.youtube,
+  'ChatGPT': SimpleIcons.openai,
+  'Netflix': SimpleIcons.netflix,
+  'Prime Video': SimpleIcons.primevideo,
+  'Spotify': SimpleIcons.spotify,
+  'TikTok': SimpleIcons.tiktok,
+  'Discord': SimpleIcons.discord,
+  'Bilibili': SimpleIcons.bilibili,
+};
+
+class _ServiceMark extends StatelessWidget {
+  const _ServiceMark(this.name);
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final asset = switch (name) {
+      'Claude' => 'claude',
+      'Gemini' => 'gemini',
+      _ => null,
+    };
+    return ExcludeSemantics(
+      child: Container(
+        width: 34,
+        height: 34,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: colors.primaryContainer, borderRadius: BorderRadius.circular(10)),
+        child: switch ((name, asset)) {
+          ('Disney+', _) => ClipRRect(
+            borderRadius: BorderRadius.circular(5),
+            child: Image.asset('assets/images/services/disneyplus.png', width: 22, height: 22),
+          ),
+          (_, final vector?) => Image.asset(
+            'assets/images/services/$vector.png',
+            width: 19,
+            height: 19,
+            color: colors.onPrimaryContainer,
+          ),
+          _ => Icon(_serviceIcons[name] ?? Icons.public_rounded, color: colors.onPrimaryContainer, size: 19),
+        },
+      ),
+    );
+  }
+}
+
 class _ServiceRow extends StatelessWidget {
   const _ServiceRow({required this.name, required this.check});
   final String name;
@@ -265,15 +315,22 @@ class _ServiceRow extends StatelessWidget {
     return ListTile(
       dense: true,
       contentPadding: EdgeInsets.zero,
-      leading: Icon(icon, size: 19, color: color),
+      leading: _ServiceMark(name),
       title: Text(name),
-      trailing: Text(
-        [
-          label,
-          if (check.status == ServiceReachability.reachable && check.ms != null) '${check.ms} ms',
-          if (check.status != ServiceReachability.reachable && check.httpStatus != null) 'HTTP ${check.httpStatus}',
-        ].join(' · '),
-        style: theme.textTheme.bodySmall,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 6),
+          Text(
+            [
+              label,
+              if (check.status == ServiceReachability.reachable && check.ms != null) '${check.ms} ms',
+              if (check.status != ServiceReachability.reachable && check.httpStatus != null) 'HTTP ${check.httpStatus}',
+            ].join(' · '),
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
       ),
     );
   }

@@ -124,7 +124,7 @@
         <service
             android:name=".bg.TileService"
             android:exported="true"
-            android:icon="@drawable/ic_relaydeck_notification"
+            android:icon="@drawable/ic_relaydeck_shield"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
             tools:targetApi="n">
             <intent-filter>

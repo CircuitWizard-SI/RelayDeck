@@ -55,8 +55,8 @@ class RegionPanel extends ConsumerWidget {
           : '${state.switched > 0 ? '${state.switched} switched · ' : ''}$count matched$delay';
     } else {
       detail = active
-          ? (zh ? '连接后定期自动选优' : 'Automatically picks the fastest while connected')
-          : (zh ? '自动跟随所选地区的最快节点' : 'Automatically follow the fastest nodes in a region');
+          ? (zh ? '连接后检测节点，异常时切换' : 'Checks nodes and switches when the active node degrades')
+          : (zh ? '优先保留所选地区的可用节点' : 'Keep a working node in the selected region');
     }
     final noMotion = MediaQuery.disableAnimationsOf(context);
     return RelaySurface(
@@ -142,7 +142,7 @@ class RegionPanel extends ConsumerWidget {
                         style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
                       ),
                       subtitle: Text(
-                        zh ? '各策略组独立测速并切换' : 'Retests while connected and picks the fastest node per group',
+                        zh ? '当前节点持续高延迟或不可用时才自动切换' : 'Switches when the current node stays slow or unreachable',
                       ),
                       trailing: IconButton(
                         tooltip: MaterialLocalizations.of(context).closeButtonTooltip,

@@ -168,6 +168,7 @@ flutter:
     # - assets/core/geosite.db
     - assets/images/logo.svg
     - assets/images/relaydeck_logo.webp
+    - assets/images/services/
     - assets/images/tray_icon.ico
     - assets/images/tray_icon.png
     - assets/images/tray_icon_dark.ico

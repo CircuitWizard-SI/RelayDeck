@@ -103,9 +103,7 @@ Future<void> settleRound(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('automatically switches on the next scan, ignores stale results, and stops after disconnect', (
-    tester,
-  ) async {
+  testWidgets('keeps a healthy node, confirms degradation, and ignores stale results', (tester) async {
     SharedPreferences.setMockInitialValues({'relaydeck_region_test': 'JP'});
     final connection = StreamController<ConnectionStatus>();
     final core = _Core();
@@ -145,6 +143,15 @@ void main() {
     core.b = 15;
     await tester.pump(regionRetestInterval);
     await settleRound(tester);
+    expect(core.selections, ['JP first']);
+    expect(container.read(regionRoutingProvider).node, 'JP first');
+
+    core.a = 1050;
+    await tester.pump(regionRetestInterval);
+    await settleRound(tester);
+    expect(core.selections, ['JP first']);
+    await tester.pump(const Duration(seconds: 15));
+    await settleRound(tester);
     expect(core.selections, ['JP first', 'JP second']);
     expect(container.read(regionRoutingProvider).node, 'JP second');
     expect(container.read(regionRoutingProvider).switched, 1);
@@ -166,6 +173,6 @@ void main() {
     core.finish();
     await tester.pump(regionRetestInterval * 2);
     expect(core.selections, ['JP first', 'JP second']);
-    expect(core.requests, 4);
+    expect(core.requests, 6);
   });
 }

@@ -13,6 +13,7 @@ import android.util.Log
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.MutableLiveData
 import com.hiddify.core.api.v2.hcommon.Empty
 import com.hiddify.core.api.v2.hcore.CoreClient
@@ -87,7 +88,8 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
             .setShowWhen(false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setSmallIcon(R.drawable.ic_relaydeck_notification)
+            .setSmallIcon(R.drawable.ic_relaydeck_shield)
+            .setLargeIcon(service.getDrawable(R.mipmap.ic_launcher_round)?.toBitmap(128, 128))
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(
                 PendingIntent.getActivity(
@@ -114,7 +116,7 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
     fun show(profileName: String, @StringRes contentTextId: Int) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Application.notification.createNotificationChannel(
-                NotificationChannel(notificationChannel, "hiddify service", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(notificationChannel, service.applicationInfo.loadLabel(service.packageManager).toString(), NotificationManager.IMPORTANCE_LOW)
             )
         }
         synchronized(lock) {
@@ -126,7 +128,7 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
     private fun render(profile: String, text: String, header: String, foreground: Boolean = false) {
         synchronized(lock) {
             if (!active) return
-            val next = Triple(profile.ifBlank { "Hiddify" }, text, header)
+            val next = Triple(profile.ifBlank { service.applicationInfo.loadLabel(service.packageManager).toString() }, text, header)
             if (!foreground && next == shown) return
             shown = next
             val built = notificationBuilder

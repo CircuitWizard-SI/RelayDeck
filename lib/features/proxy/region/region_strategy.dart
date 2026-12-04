@@ -68,10 +68,66 @@ Set<String> regionTestTargets(Iterable<OutboundGroup> groups, String region) => 
 
 typedef RegionSelection = ({String group, String tag, String node, int delay});
 
-/// Chooses the fastest reachable leaf in each selector. A parent may choose a
+const regionHighLatencyMs = 800;
+const _minimumImprovementMs = 250;
+
+/// Require two consecutive fresh measurements for the same selected node.
+class RegionFailover {
+  final _previousBad = <String, String>{};
+  final _currentBad = <String, String>{};
+
+  bool get confirming => _previousBad.isNotEmpty;
+
+  bool shouldSwitch(OutboundGroup group, OutboundInfo active, RegionSelection? candidate, Set<String> fresh) {
+    if (active.resting) return candidate != null;
+    if (!fresh.contains(active.tag)) return false;
+    final offline = active.status == Status.FAILED || !ConnectionConst.isValidDelay(active.urlTestDelay);
+    final severelySlow =
+        active.urlTestDelay >= regionHighLatencyMs &&
+        candidate != null &&
+        active.urlTestDelay - candidate.delay >= _minimumImprovementMs;
+    if (candidate == null || (!offline && !severelySlow)) return false;
+    if (_previousBad[group.tag] == active.tag) return true;
+    _currentBad[group.tag] = active.tag;
+    return false;
+  }
+
+  void finishRound() {
+    _previousBad
+      ..clear()
+      ..addAll(_currentBad);
+    _currentBad.clear();
+  }
+
+  void reset() {
+    _previousBad.clear();
+    _currentBad.clear();
+  }
+}
+
+/// Chooses an initial regional node, then retains healthy selections. A parent may choose a
 /// child selector, but cannot force the choice of a fixed or automatic group.
 /// Children are emitted first so selecting a parent never routes to a stale child.
-List<RegionSelection> planRegionSelections(Iterable<OutboundGroup> groups, String region, Set<String> retested) {
+List<RegionSelection> planRegionSelections(
+  Iterable<OutboundGroup> groups,
+  String region,
+  Set<String> retested, {
+  RegionFailover? failover,
+}) {
+  final allGroups = {for (final group in groups) group.tag: group};
+  OutboundInfo? selectedNode(OutboundGroup group) {
+    final visited = <String>{};
+    var current = group;
+    while (visited.add(current.tag)) {
+      final selected = current.items.where((item) => item.tag == current.selected).firstOrNull;
+      if (selected == null || isRegionalNode(selected)) return selected;
+      final nested = allGroups[selected.tag];
+      if (nested == null) return null;
+      current = nested;
+    }
+    return null;
+  }
+
   final selectors = {for (final group in groups.where((group) => group.selectable)) group.tag: group};
   final choices = <String, RegionSelection>{};
   final visiting = <String>{};
@@ -81,8 +137,10 @@ List<RegionSelection> planRegionSelections(Iterable<OutboundGroup> groups, Strin
     if (!selectors.containsKey(tag) || visiting.contains(tag)) return null;
     if (explored.contains(tag)) return choices[tag];
     visiting.add(tag);
+    final group = selectors[tag]!;
     RegionSelection? best;
-    for (final item in selectors[tag]!.items) {
+    RegionSelection? selectedChoice;
+    for (final item in group.items) {
       if (item.tag.contains('§hide§')) continue;
       final nested = visit(item.tag);
       final RegionSelection? choice;
@@ -98,11 +156,22 @@ List<RegionSelection> planRegionSelections(Iterable<OutboundGroup> groups, Strin
       } else {
         choice = null;
       }
+      if (choice?.tag == group.selected) selectedChoice = choice;
       if (choice != null &&
           (best == null ||
               choice.delay < best.delay ||
               (choice.delay == best.delay && choice.tag.compareTo(best.tag) < 0))) {
         best = choice;
+      }
+    }
+    final active = selectedNode(group);
+    if (failover != null && active != null && regionOfOutbound(active) == region) {
+      // A healthy child may be deliberately slower than another candidate. A
+      // child that has already planned a failover can keep its parent in place.
+      if (selectedChoice != null && selectedChoice.node != active.tag) {
+        best = selectedChoice;
+      } else if (best?.node == active.tag || !failover.shouldSwitch(group, active, best, retested)) {
+        best = selectedChoice;
       }
     }
     visiting.remove(tag);

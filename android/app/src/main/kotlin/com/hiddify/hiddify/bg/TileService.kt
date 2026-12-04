@@ -3,6 +3,7 @@ package com.hiddify.hiddify.bg
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.util.Log
@@ -11,6 +12,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.hiddify.hiddify.Application
 import com.hiddify.hiddify.MainActivity
+import com.hiddify.hiddify.R
 import com.hiddify.hiddify.Settings
 import com.hiddify.hiddify.constant.ServiceMode
 import com.hiddify.hiddify.constant.Status
@@ -25,6 +27,7 @@ class TileService : TileService(), ServiceConnection.Callback {
 
     override fun onServiceStatusChanged(status: Status) {
         qsTile?.apply {
+            icon = Icon.createWithResource(this@TileService, R.drawable.ic_relaydeck_shield)
             state =
                 when (status) {
                     Status.Started -> Tile.STATE_ACTIVE

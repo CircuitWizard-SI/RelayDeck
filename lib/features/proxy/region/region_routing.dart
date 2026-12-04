@@ -51,9 +51,11 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
   Timer? _timer;
   Future<void>? _round;
   Future<void> _save = Future.value();
+  final _failover = RegionFailover();
 
   void _cancelPending() {
     _revision++;
+    _failover.reset();
     _timer?.cancel();
     _timer = null;
     final events = _events;
@@ -123,7 +125,11 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
     }
     // A connection status event may have queued a faster follow-up meanwhile.
     if (revision == _revision && _timer == null && _round == null) {
-      _schedule(state.failed || state.matched == 0 && state.skipped > 0 ? _retryInterval : regionRetestInterval);
+      _schedule(
+        _failover.confirming || state.failed || state.matched == 0 && state.skipped > 0
+            ? _retryInterval
+            : regionRetestInterval,
+      );
     }
   }
 
@@ -215,7 +221,8 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
         }
       }
       if (revision != _revision) return;
-      final plan = planRegionSelections(groups, region, fresh);
+      final plan = planRegionSelections(groups, region, fresh, failover: _failover);
+      _failover.finishRound();
       final current = {for (final group in groups.where((group) => group.selectable)) group.tag: group.selected};
       final blocked = <String>{};
       for (final choice in plan) {
@@ -244,6 +251,7 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
       }
       skipped = current.length - matched;
     } catch (error, stackTrace) {
+      if (revision == _revision) _failover.reset();
       loggy.warning('Region selection could not finish', error, stackTrace);
       failed = true;
     } finally {
