@@ -1,8 +1,10 @@
 import re
+import shlex
 import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlencode
 import xml.etree.ElementTree as ET
 
 PKG = 'io.github.circuitwizard_si.relaydeck'
@@ -39,6 +41,16 @@ def tap(pattern, optional=False, timeout=20):
         raise RuntimeError(f'{pattern} not found')
     return False
 
+def wait_for_profile():
+    for _ in range(9):
+        try:
+            if any('VPN-QA' in label for label, _ in ui()):
+                return
+        except (subprocess.CalledProcessError, ET.ParseError):
+            pass
+        time.sleep(1)
+    raise RuntimeError('Synthetic subscription did not become active')
+
 def start():
     shell('am', 'start', '-n', PKG+'/com.hiddify.hiddify.MainActivity')
     time.sleep(2)
@@ -68,19 +80,14 @@ def main():
     shell('pm', 'grant', PKG, 'android.permission.POST_NOTIFICATIONS')
     start()
     tap(r'^Start$', optional=True, timeout=12)
-    if tap(r'^Add profile$', optional=True, timeout=10):
-        time.sleep(.5)
-        title = next(a for t, a in ui() if t == 'Manually')
-        bottom = int(re.findall(r'\d+', title['bounds'])[-1])
-        shell('input', 'tap', '440', str(bottom+84))
-        shell('input', 'text', 'VPN-QA')
-        shell('input', 'keyevent', '4')
-        shell('input', 'tap', '440', str(bottom+271))
-        shell('input', 'text', 'http://10.0.2.2:18311/qa.json')
-        tap(r'^Add$')
-        time.sleep(3)
-        if not any('VPN-QA' in label for label, _ in ui()):
-            raise RuntimeError('Test subscription not saved')
+    if stage == 'baseline':
+        tap(r'^Ignore$', optional=True, timeout=8)
+    if not any('VPN-QA' in label for label, _ in ui()):
+        query = urlencode({'url': 'http://10.0.2.2:18311/qa.json', 'name': 'VPN-QA'})
+        link = shlex.quote('relaydeck://import?' + query)
+        print(shell(f'am start -a android.intent.action.VIEW -d {link} {PKG}').decode())
+        tap(r'^OK$')
+        wait_for_profile()
     configure()
     start()
     tap(r'^Tap to connect')
