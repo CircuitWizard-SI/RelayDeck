@@ -3,7 +3,6 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from urllib.parse import quote
 import xml.etree.ElementTree as ET
 
 PKG = 'io.github.circuitwizard_si.relaydeck'
@@ -96,7 +95,10 @@ def main():
     Path(f'{stage}-notification.png').write_bytes(adb('exec-out', 'screencap', '-p'))
     shell('cmd', 'statusbar', 'collapse')
     url = f'http://192.0.2.99:18314/{stage}-page'
-    opened = shell('am', 'start', '-a', 'android.intent.action.VIEW', '-d', url).decode()
+    webview = 'org.chromium.webview_shell/.WebViewBrowserActivity'
+    packages = shell('pm', 'list', 'packages', 'org.chromium.webview_shell')
+    component = ['-n', webview] if b'org.chromium.webview_shell' in packages else []
+    opened = shell('am', 'start', *component, '-a', 'android.intent.action.VIEW', '-d', url).decode()
     print(opened.strip())
     time.sleep(8)
     Path(f'{stage}-page.png').write_bytes(adb('exec-out', 'screencap', '-p'))

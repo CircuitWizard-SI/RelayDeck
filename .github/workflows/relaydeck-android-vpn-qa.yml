@@ -5,66 +5,32 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 12
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v6
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
-        with:
-          packages: platform-tools emulator system-images;android-33;google_apis;x86_64
-      - name: Start emulator
-        shell: bash
+      - name: Prepare APKs and enable KVM
         run: |
-          set -euo pipefail
-          sudo chmod a+rw /dev/kvm
-          echo no | avdmanager create avd --force -n RelayDeckQA -k 'system-images;android-33;google_apis;x86_64' -d pixel_4
-          emulator -avd RelayDeckQA -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect > emulator.log 2>&1 &
-          timeout 150 adb wait-for-device
-          for i in {1..100}; do
-            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
-            sleep 2
-          done
-          [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
-          adb root
-          adb wait-for-device
-          adb shell wm size 1080x2280
-          adb shell wm density 440
-          adb shell settings put global window_animation_scale 0
-          adb shell settings put global transition_animation_scale 0
-          adb shell settings put global animator_duration_scale 0
-          adb shell input keyevent 82
-      - name: Test published APK
-        continue-on-error: true
-        shell: bash
-        run: |
-          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
           gh release download v0.3.1 -p 'RelayDeck-Android-x86_64.apk' -D baseline
-          python -u scripts/android-vpn-fixture.py > fixture.log 2>&1 &
-          trap 'kill $!' EXIT
-          python -u scripts/android-vpn-qa.py baseline/RelayDeck-Android-x86_64.apk baseline
-      - name: Test candidate APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          for i in {1..120}; do
-            if gh run download 47253097449 -n relaydeck-android -D candidate 2> candidate-download.log; then break; fi
-            sleep 5
-          done
-          test -f candidate/RelayDeck-Android-x86_64.apk
-          python -u scripts/android-vpn-fixture.py > fixture-candidate.log 2>&1 &
-          trap 'kill $!' EXIT
-          python -u scripts/android-vpn-qa.py candidate/RelayDeck-Android-x86_64.apk candidate
-      - name: Save runtime evidence
-        if: always()
-        shell: bash
-        run: |
-          adb logcat -d > device.log || true
+          gh release download v0.3.2 -p 'RelayDeck-Android-x86_64.apk' -D candidate
+      - name: Test protected VPN with both releases
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_4
+          disable-animations: true
+          emulator-boot-timeout: 220
+          script: bash scripts/android-vpn-qa.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
