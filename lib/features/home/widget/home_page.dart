@@ -10,6 +10,7 @@ import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:hiddify/features/home/widget/connection_button.dart';
 import 'package:hiddify/features/home/widget/leak_protection_panel.dart';
 import 'package:hiddify/features/home/widget/local_proxy_hint.dart';
+import 'package:hiddify/features/home/widget/quick_pick_button.dart';
 import 'package:hiddify/features/home/widget/region_panel.dart';
 import 'package:hiddify/features/home/widget/relay_surface.dart';
 import 'package:hiddify/features/home/widget/routing_mode_panel.dart';
@@ -66,18 +67,19 @@ class HomePage extends ConsumerWidget {
                 padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
                 child: LayoutBuilder(
                   builder: (context, limits) {
-                    const connection = RelaySurface(
-                      padding: EdgeInsets.fromLTRB(16, 22, 16, 24),
+                    final connection = RelaySurface(
+                      padding: const EdgeInsets.fromLTRB(16, 22, 16, 24),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          ConnectionButton(relayStyle: true),
-                          Gap(4),
-                          Center(child: ActiveProxyDelayIndicator()),
-                          Gap(16),
-                          Divider(height: 1),
-                          Gap(14),
-                          RoutingModePanel(),
+                          const ConnectionButton(relayStyle: true),
+                          const Gap(4),
+                          const Center(child: ActiveProxyDelayIndicator()),
+                          if (activeProfile.valueOrNull != null) ...[const Gap(12), const QuickPickButton()],
+                          const Gap(16),
+                          const Divider(height: 1),
+                          const Gap(14),
+                          const RoutingModePanel(),
                         ],
                       ),
                     );
@@ -111,7 +113,7 @@ class HomePage extends ConsumerWidget {
                     return limits.maxWidth < 560
                         ? Column(
                             children: [
-                              const SizedBox(width: double.infinity, child: connection),
+                              SizedBox(width: double.infinity, child: connection),
                               const Gap(16),
                               controls,
                             ],
@@ -119,7 +121,7 @@ class HomePage extends ConsumerWidget {
                         : Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Expanded(child: connection),
+                              Expanded(child: connection),
                               const Gap(24),
                               Expanded(child: controls),
                             ],

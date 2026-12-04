@@ -52,6 +52,7 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
   StreamIterator<List<OutboundGroup>>? _events;
   Timer? _timer;
   Future<void>? _round;
+  bool _selectionPaused = false;
   final _failover = RegionFailover();
 
   void _cancelPending() {
@@ -143,7 +144,9 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
       if (revision != _revision) return;
       if (identical(_round, pending)) _round = null;
     }
-    if (revision != _revision || !_isReady(ref.read(connectionNotifierProvider).valueOrNull)) return;
+    if (_selectionPaused || revision != _revision || !_isReady(ref.read(connectionNotifierProvider).valueOrNull)) {
+      return;
+    }
     final regions = state.regions;
     if (regions.isEmpty) return;
     final nextRound = _apply(regions, revision);
@@ -165,6 +168,23 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
 
   Future<void> retest() async {
     if (state.regions.isNotEmpty && !state.testing) _schedule(Duration.zero);
+  }
+
+  // A user-initiated benchmark gets the selector until its final choice is
+  // applied. Let an in-flight regional round finish before taking the snapshot.
+  Future<T> withSelectionPaused<T>(Future<T> Function() action) async {
+    final revision = _revision;
+    _selectionPaused = true;
+    try {
+      await _round;
+      return await action();
+    } finally {
+      _selectionPaused = false;
+      _failover.reset();
+      if (state.regions.isNotEmpty && _isReady(ref.read(connectionNotifierProvider).valueOrNull)) {
+        _schedule(revision == _revision ? regionRetestInterval : Duration.zero);
+      }
+    }
   }
 
   Future<bool> choose(String id, String region) => ref.read(keepTopNotifierProvider.notifier).setRegions(id, [region]);
