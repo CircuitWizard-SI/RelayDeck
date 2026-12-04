@@ -698,17 +698,13 @@ class ProfileParser with InfraLogger {
   }
 
   static Map<String, dynamic> _mergeJson(Map<String, dynamic> main, Map<String, dynamic> override) {
+    final merged = {...main};
     override.forEach((key, value) {
-      if (main.containsKey(key)) {
-        if (main[key] is Map<String, dynamic> && value is Map<String, dynamic>) {
-          main[key] = _mergeJson(main[key] as Map<String, dynamic>, value);
-        } else {
-          main[key] = value;
-        }
-      } else {
-        main[key] = value;
-      }
+      final original = main[key];
+      merged[key] = original is Map<String, dynamic> && value is Map<String, dynamic>
+          ? _mergeJson(original, value)
+          : value;
     });
-    return main;
+    return merged;
   }
 }

@@ -12,6 +12,7 @@ import 'package:hiddify/features/home/widget/leak_protection_panel.dart';
 import 'package:hiddify/features/home/widget/local_proxy_hint.dart';
 import 'package:hiddify/features/home/widget/region_panel.dart';
 import 'package:hiddify/features/home/widget/relay_surface.dart';
+import 'package:hiddify/features/home/widget/routing_mode_panel.dart';
 import 'package:hiddify/features/home/widget/service_status_panel.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/profile/widget/profile_tile.dart';
@@ -68,7 +69,16 @@ class HomePage extends ConsumerWidget {
                     const connection = RelaySurface(
                       padding: EdgeInsets.fromLTRB(16, 22, 16, 24),
                       child: Column(
-                        children: [ConnectionButton(relayStyle: true), Gap(4), ActiveProxyDelayIndicator()],
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ConnectionButton(relayStyle: true),
+                          Gap(4),
+                          Center(child: ActiveProxyDelayIndicator()),
+                          Gap(16),
+                          Divider(height: 1),
+                          Gap(14),
+                          RoutingModePanel(),
+                        ],
                       ),
                     );
                     final controls = Column(
@@ -107,6 +117,7 @@ class HomePage extends ConsumerWidget {
                             ],
                           )
                         : Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Expanded(child: connection),
                               const Gap(24),

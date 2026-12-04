@@ -13,6 +13,7 @@ import 'package:hiddify/features/log/model/log_level.dart';
 import 'package:hiddify/features/profile/data/profile_parser.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/settings/data/leak_protection.dart';
+import 'package:hiddify/features/settings/data/routing_mode.dart';
 import 'package:hiddify/features/settings/model/config_option_failure.dart';
 import 'package:hiddify/hiddifycore/generated/v2/config/route_rule.pb.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
@@ -23,6 +24,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 abstract class ConfigOptions {
   static final leakProtection = PreferencesNotifier.create<bool, bool>(leakProtectionKey, false);
+  static final routingMode = PreferencesNotifier.create<RoutingMode, String>(
+    routingModeKey,
+    RoutingMode.rule,
+    mapFrom: RoutingMode.fromKey,
+    mapTo: (value) => value.name,
+  );
 
   static final serviceMode = PreferencesNotifier.create<ServiceMode, String>(
     "service-mode",
@@ -711,11 +718,16 @@ abstract class ConfigOptions {
 }
 
 class ConfigOptionRepository with ExceptionHandler, InfraLogger {
-  ConfigOptionRepository({required this.preferences, required SingboxConfigOption Function() getConfigOptions})
-    : _getConfigOptions = getConfigOptions;
+  ConfigOptionRepository({
+    required this.preferences,
+    required SingboxConfigOption Function() getConfigOptions,
+    required RoutingMode Function() getRoutingMode,
+  }) : _getConfigOptions = getConfigOptions,
+       _getRoutingMode = getRoutingMode;
 
   final SharedPreferences preferences;
   final SingboxConfigOption Function() _getConfigOptions;
+  final RoutingMode Function() _getRoutingMode;
 
   Either<ConfigOptionFailure, SingboxConfigOption> fullOptions() =>
       Either.tryCatch(() => _getConfigOptions(), ConfigOptionFailure.unexpected);
@@ -727,7 +739,8 @@ class ConfigOptionRepository with ExceptionHandler, InfraLogger {
         (options) => Either.tryCatch(() {
           final own = options.toJson();
           final merged = ProfileParser.applyProfileOverride(options.toJson(), profileOverride);
-          final protected = preferences.getBool(leakProtectionKey) == true && leakProtectionAvailable(options);
+          final protectionEnabled = preferences.getBool(leakProtectionKey) == true;
+          final protected = protectionEnabled && leakProtectionAvailable(options);
           final effective = keepOwnDnsBehindExtraSecurity(own, merged);
           if (protected) {
             // Profile overrides cannot weaken the active VPN protection.
@@ -743,7 +756,13 @@ class ConfigOptionRepository with ExceptionHandler, InfraLogger {
               effective[key] = own[key];
             }
           }
-          return SingboxConfigOption.fromJson(effective);
+          var mergedOptions = SingboxConfigOption.fromJson(effective);
+          // A profile can supply its own service options. Apply protection if
+          // its override enables VPN, too, before choosing the routing mode.
+          if (!protected && protectionEnabled && leakProtectionAvailable(mergedOptions)) {
+            mergedOptions = protectVpnOptions(mergedOptions);
+          }
+          return _getRoutingMode().withProtection(protectionEnabled).apply(mergedOptions);
         }, ConfigOptionFailure.unexpected),
       );
 

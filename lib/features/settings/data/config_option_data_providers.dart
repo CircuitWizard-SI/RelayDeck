@@ -11,5 +11,6 @@ ConfigOptionRepository configOptionRepository(Ref ref) {
   return ConfigOptionRepository(
     preferences: ref.watch(sharedPreferencesProvider).requireValue,
     getConfigOptions: () => ref.read(ConfigOptions.singboxConfigOptions),
+    getRoutingMode: () => ref.read(ConfigOptions.routingMode),
   );
 }

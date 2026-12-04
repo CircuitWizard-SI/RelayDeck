@@ -16,6 +16,8 @@ import 'package:hiddify/features/profile/data/profile_path_resolver.dart';
 import 'package:hiddify/features/profile/data/profile_repository.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
+import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hiddify/features/settings/data/routing_mode.dart';
 import 'package:hiddify/features/window/notifier/window_notifier.dart';
 import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
 import 'package:hiddify/singbox/model/core_status.dart';
@@ -174,6 +176,15 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
           loggy.warning("switching status, debounce");
       }
     }
+  }
+
+  Future<bool> setRoutingMode(RoutingMode mode) async {
+    if (mode != mode.withProtection(ref.read(ConfigOptions.leakProtection))) return false;
+    await ref.read(ConfigOptions.routingMode.notifier).update(mode);
+    if (ref.read(ConfigOptions.routingMode) != mode) return false;
+    final profile = ref.read(activeProfileProvider).valueOrNull;
+    if (profile != null) await reconnect(profile);
+    return true;
   }
 
   Future<void> reconnect(ProfileEntity? profile) async {
