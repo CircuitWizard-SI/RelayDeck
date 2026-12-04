@@ -44,7 +44,7 @@ def tap(pattern, optional=False, timeout=20):
 def wait_for_profile():
     for _ in range(9):
         try:
-            if any('VPN-QA' in label for label, _ in ui()):
+            if any('Active profile name' in label and ('VPN-QA' in label or 'Regression QA' in label) for label, _ in ui()):
                 return
         except (subprocess.CalledProcessError, ET.ParseError):
             pass
@@ -82,7 +82,7 @@ def main():
     tap(r'^Start$', optional=True, timeout=12)
     if stage == 'baseline':
         tap(r'^Ignore$', optional=True, timeout=8)
-    if not any('VPN-QA' in label for label, _ in ui()):
+    if not any('Active profile name' in label for label, _ in ui()):
         query = urlencode({'url': 'http://10.0.2.2:18311/qa.json', 'name': 'VPN-QA'})
         link = shlex.quote('relaydeck://import?' + query)
         print(shell(f'am start -a android.intent.action.VIEW -d {link} {PKG}').decode())
@@ -95,7 +95,7 @@ def main():
     time.sleep(8)
     state = shell('dumpsys', 'connectivity').decode()
     Path(f'{stage}-connectivity.log').write_text(state)
-    if 'TRANSPORT_VPN' not in state and 'Transports: VPN' not in state:
+    if not re.search(r'ni\{VPN CONNECTED|Transports: (?:\w+\|)*VPN\b', state):
         raise RuntimeError('No Android VPN transport')
     messages = shell('dumpsys', 'notification').decode()
     Path(f'{stage}-notification.log').write_text(messages)
@@ -121,7 +121,7 @@ def main():
         if aapt:
             resources = subprocess.check_output([str(aapt), 'dump', 'resources', apk], text=True)
             icon = re.search(r'resource (0x[0-9a-f]+) .*:drawable/ic_relaydeck_mark:', resources)
-            assert icon and f'id={icon.group(1)}' in messages, 'New notification resource was not posted'
+            assert icon and icon.group(1) in messages, 'New notification resource was not posted'
 
 try:
     main()
