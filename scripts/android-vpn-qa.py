@@ -59,6 +59,7 @@ def configure(protected):
     shell('am', 'force-stop', PKG)
     preferences = ET.fromstring(adb('exec-out', 'cat', PREFS))
     for name, kind, value in [
+        ('flutter.intro_completed', 'boolean', 'true'),
         ('flutter.connection-test-url', 'string', 'http://192.0.2.99:18314/probe'),
         ('flutter.relaydeck-leak-protection', 'boolean', 'true' if protected else 'false'),
         ('flutter.mtu', 'int', '1500'),
@@ -80,7 +81,10 @@ def main():
     adb('install', '-r', apk)
     shell('pm', 'grant', PKG, 'android.permission.POST_NOTIFICATIONS')
     start()
-    tap(r'^Start$', optional=True, timeout=12)
+    time.sleep(3)
+    configure(False)
+    start()
+    tap(r'^(?:Ignore|Dismiss|Not now)$', optional=True, timeout=5)
     if stage == 'baseline':
         tap(r'^Ignore$', optional=True, timeout=8)
     if not any('Active profile name' in label or label.startswith('Choose region') for label, _ in ui()):
