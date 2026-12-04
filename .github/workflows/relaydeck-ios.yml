@@ -1,0 +1,79 @@
+name: RelayDeck iOS
+
+on:
+  push:
+    branches: [ios/relaydeck]
+  workflow_dispatch:
+    inputs:
+      signed:
+        type: boolean
+        default: false
+        description: Build a signed App Store Connect IPA
+      build-number:
+        type: string
+        description: Unused App Store Connect build number for a signed build
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      CHANNEL: prod
+      SIGNED: ${{ inputs.signed && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check bundle and signing configuration
+        run: python3 .github/scripts/validate_ios_release_config.py
+      - uses: ./.github/actions/setup-flutter
+        with:
+          platform: common
+          install-deps: false
+      - name: Install the pinned iOS core
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --output "$RUNNER_TEMP/core.tgz" https://github.com/hiddify/hiddify-core/releases/download/v5.9.15/hiddify-lib-ios.tar.gz
+          echo "311066416776965c0e742f7036ad6b073e8d748cf7ed10c865262d7e503b2a7d  $RUNNER_TEMP/core.tgz" | shasum -a 256 -c -
+          mkdir -p ios/Frameworks
+          tar xzf "$RUNNER_TEMP/core.tgz" -C ios/Frameworks
+      - name: Build and launch in an iPhone simulator
+        if: env.SIGNED == 'false'
+        run: bash .github/scripts/smoke_test_ios_simulator.sh
+      - name: Configure the signing team
+        if: env.SIGNED == 'true'
+        env:
+          TEAM: ${{ vars.RELAYDECK_APPLE_TEAM_ID }}
+          BUILD_NUMBER: ${{ inputs.build-number }}
+        run: |
+          set -euo pipefail
+          [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]] || { echo "::error::Set RELAYDECK_APPLE_TEAM_ID to your organization's Team ID"; exit 1; }
+          [[ "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Provide an unused numeric build number"; exit 1; }
+          sed -i '' "s/^DEVELOPMENT_TEAM=$/DEVELOPMENT_TEAM=$TEAM/" ios/Base.xcconfig
+          /usr/libexec/PlistBuddy -c "Add :teamID string $TEAM" ios/exportOptions.plist
+      - uses: ./.github/actions/apple-signing
+        if: env.SIGNED == 'true'
+        with:
+          p12-base64: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          p12-password: ${{ secrets.APPLE_CERTIFICATE_P12_PASSWORD }}
+          profiles-targz-base64: ${{ secrets.APPLE_MOBILE_PROVISIONING_PROFILES_TARGZ_BASE64 }}
+      - name: Archive, export, and verify IPA
+        if: env.SIGNED == 'true'
+        env:
+          BUILD_NUMBER: ${{ inputs.build-number }}
+        run: |
+          set -euo pipefail
+          flutter build ipa --release --target lib/main_prod.dart --build-number "$BUILD_NUMBER" --export-options-plist ios/exportOptions.plist
+          shopt -s nullglob
+          packages=(build/ios/ipa/*.ipa)
+          [[ "${#packages[@]}" == 1 ]]
+          mv "${packages[0]}" "$RUNNER_TEMP/RelayDeck-iOS.ipa"
+          python3 .github/scripts/verify_signed_ipa.py "$RUNNER_TEMP/RelayDeck-iOS.ipa"
+      - uses: actions/upload-artifact@v6
+        if: env.SIGNED == 'true'
+        with:
+          name: RelayDeck-iOS
+          path: ${{ runner.temp }}/RelayDeck-iOS.ipa
+          if-no-files-found: error
+          compression-level: 0

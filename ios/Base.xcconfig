@@ -5,6 +5,8 @@
 //  Created by GFWFighter on 7/24/1402 AP.
 //
 
-BASE_BUNDLE_IDENTIFIER=apple.hiddify.com
-SERVICE_IDENTIFIER=com.hiddify.app
-DEVELOPMENT_TEAM=M7Q8ASP66Z
+#include? "Flutter/Generated.xcconfig"
+
+BASE_BUNDLE_IDENTIFIER=io.github.circuitwizard-si.relaydeck
+SERVICE_IDENTIFIER=io.github.circuitwizard-si.relaydeck
+DEVELOPMENT_TEAM=

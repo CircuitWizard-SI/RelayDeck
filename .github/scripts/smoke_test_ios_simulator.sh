@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-bundle_id="apple.hiddify.com"
+bundle_id="$(sed -n 's/^BASE_BUNDLE_IDENTIFIER=//p' ios/Base.xcconfig)"
 app_bundle="build/ios/iphonesimulator/Runner.app"
 
 make ios-simulator-validate
