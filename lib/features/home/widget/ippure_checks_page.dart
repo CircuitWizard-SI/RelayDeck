@@ -65,7 +65,7 @@ class _IpPureChecksPageState extends ConsumerState<_IpPureChecksPage> {
       message = zh ? '线路已断开，重新连接后可继续测试。' : 'The route disconnected. Reconnect to continue testing.';
     } else if (!Platform.isAndroid && !Platform.isWindows) {
       message = zh ? '应用内测试支持 Android 和 Windows。' : 'In-app tests are available on Android and Windows.';
-    } else if (Platform.isAndroid && current.connected && !current.protectedVpn) {
+    } else if (current.connected && !current.protectedVpn) {
       message = zh
           ? '请断开连接，切换到 VPN 模式并开启「防泄露」，再重新连接。这样内置浏览器的 WebRTC 流量也会经过 VPN。'
           : 'Disconnect, switch to VPN mode, and turn on Leak protection before reconnecting. This routes the embedded browser’s WebRTC traffic into the VPN.';
@@ -146,8 +146,7 @@ class _IpPureBrowserState extends State<_IpPureBrowser> {
         if (!mounted) return;
         final data = await Directory.systemTemp.createTemp('relaydeck-ippure-');
         final args = route.connected
-            ? '--proxy-server=http://127.0.0.1:${route.port} --proxy-bypass-list=<-loopback> '
-                  '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'
+            ? '--proxy-server=http://127.0.0.1:${route.port} --proxy-bypass-list=<-loopback>'
             : '';
         _webData = data;
         final env = await WebViewEnvironment.create(
