@@ -23,12 +23,12 @@ jobs:
       - name: Test the two region pickers
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
-          api-level: 33
+          api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_4
           cores: 2
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
           disable-animations: true
           emulator-boot-timeout: 220
           script: bash scripts/android-vpn-qa.sh

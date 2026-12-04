@@ -12,7 +12,7 @@ PREFS = f'/data/user/0/{PKG}/shared_prefs/FlutterSharedPreferences.xml'
 apk, stage = sys.argv[1:]
 
 def adb(*args):
-    p = subprocess.run(['adb', *args], check=True, capture_output=True, timeout=45)
+    p = subprocess.run(['adb', *args], check=True, capture_output=True, timeout=15)
     return p.stdout
 
 def shell(*args):
@@ -25,7 +25,7 @@ def ui():
     Path(f'{stage}-window.xml').write_bytes(xml)
     return [(n.get('text') or n.get('content-desc') or '', n.attrib) for n in ET.fromstring(xml).iter('node')]
 
-def tap(pattern, optional=False, timeout=20):
+def tap(pattern, optional=False, timeout=20, swipe=False):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
@@ -35,7 +35,14 @@ def tap(pattern, optional=False, timeout=20):
                     shell('input', 'tap', str((x0+x1)//2), str((y0+y1)//2))
                     print('Tapped', label.splitlines()[0])
                     return True
-        except (subprocess.CalledProcessError, ET.ParseError):
+            if swipe:
+                shell('input', 'swipe', '350', '1200', '350', '420', '280')
+            time.sleep(0.3)
+        except subprocess.CalledProcessError as error:
+            if b'device' in error.stderr and any(x in error.stderr for x in (b'not found', b'offline')):
+                raise RuntimeError('Android emulator lost its ADB connection') from error
+            time.sleep(1)
+        except ET.ParseError:
             time.sleep(1)
     if not optional:
         raise RuntimeError(f'{pattern} not found')
@@ -102,7 +109,7 @@ def main():
     shell('appops', 'set', PKG, 'ACTIVATE_VPN', 'allow')
     Path('home-before.png').write_bytes(adb('exec-out', 'screencap', '-p'))
     tap(r'^Tap to connect')
-    tap(r'^OK$|^Allow$', optional=True, timeout=10)
+    tap(r'^OK$|^Allow$', optional=True, timeout=3)
     for _ in range(10):
         state = shell('dumpsys', 'connectivity').decode()
         if re.search(r'ni\{VPN CONNECTED|Transports: (?:\w+\|)*VPN\b', state):
@@ -111,15 +118,14 @@ def main():
     Path(f'{stage}-connectivity.log').write_text(state)
     if not re.search(r'ni\{VPN CONNECTED|Transports: (?:\w+\|)*VPN\b', state):
         raise RuntimeError('No Android VPN transport')
-    messages = shell('dumpsys', 'notification').decode()
-    Path(f'{stage}-notification.log').write_text(messages)
+    print('Android VPN transport connected')
     def request(path, host='10.0.2.2'):
         browser = 'io.github.circuitwizard_si.relaydeck.testbrowser/.Browser'
         shell('am', 'force-stop', browser.split('/')[0])
         shell('am', 'start', '-n', browser, '-a', 'android.intent.action.VIEW', '-d', f'http://{host}:28314/{path}')
         time.sleep(3)
         shell('am', 'force-stop', browser.split('/')[0])
-        start()
+        shell('am', 'start', '-n', PKG+'/com.hiddify.hiddify.MainActivity')
 
     def verify_outlet(name, port):
         end = time.monotonic() + 85
@@ -132,21 +138,18 @@ def main():
         raise RuntimeError(f'Outlet for {name} never reached SOCKS {port}')
 
     tap(r'^Choose region')
-    tap(r'Japan')
+    tap(r'^Japan(?:\n|$)')
     verify_outlet('home-JP', 28313)
-    tap(r'^Proxies(?:\n|$)')
-    for _ in range(4):
-        if tap(r'^Region.*🇯🇵', optional=True, timeout=5):
-            break
-        shell('input', 'swipe', '524', '1800', '524', '600', '400')
-    else:
-        raise RuntimeError('Region in the Proxies footer does not reflect home selection')
+    tap(r'Active proxy', swipe=True)
+    tap(r'^Region.*🇯🇵', swipe=True)
     tap(r'Japan')
     tap(r'Hong Kong')
     shell('input', 'keyevent', '4')
-    tap(r'^Home(?:\n|$)')
-    assert any('Hong Kong' in label for label, _ in ui()), 'Home does not reflect Nodes selection'
+    shell('input', 'keyevent', '4')
+    assert any(label.startswith('Hong Kong') for label, _ in ui()), 'Home does not reflect Nodes selection'
     verify_outlet('nodes-HK', 28312)
+    messages = shell('dumpsys', 'notification').decode()
+    Path(f'{stage}-notification.log').write_text(messages)
 
 try:
     main()
