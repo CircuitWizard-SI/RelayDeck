@@ -42,13 +42,14 @@ def tap(pattern, optional=False, timeout=20):
     return False
 
 def wait_for_profile():
-    for _ in range(9):
+    for _ in range(17):
         try:
             if any('Active profile name' in label or label.startswith('Choose region') for label, _ in ui()):
                 return
         except (subprocess.CalledProcessError, ET.ParseError):
             pass
         time.sleep(1)
+    print([label for label, _ in ui()])
     raise RuntimeError('Synthetic subscription did not become active')
 
 def start():
@@ -62,7 +63,8 @@ def configure(protected):
     preferences = ET.fromstring(adb('exec-out', 'cat', PREFS))
     for name, kind, value in [
         ('flutter.intro_completed', 'boolean', 'true'),
-        ('flutter.connection-test-url', 'string', 'http://192.0.2.99:18314/probe'),
+        ('flutter.ipinfo-url', 'string', 'http://192.0.2.99:28314/ipinfo'),
+        ('flutter.connection-test-url', 'string', 'http://192.0.2.99:28314/probe'),
         ('flutter.relaydeck-leak-protection', 'boolean', 'true' if protected else 'false'),
         ('flutter.mtu', 'int', '1500'),
     ]:
@@ -90,10 +92,10 @@ def main():
     if stage == 'baseline':
         tap(r'^Ignore$', optional=True, timeout=8)
     if not any('Active profile name' in label or label.startswith('Choose region') for label, _ in ui()):
-        query = urlencode({'url': 'http://10.0.2.2:18311/qa.json', 'name': 'VPN-QA'})
+        query = urlencode({'url': 'http://10.0.2.2:28311/qa.json', 'name': 'VPN-QA'})
         link = shlex.quote('relaydeck://import?' + query)
         print(shell(f'am start -a android.intent.action.VIEW -d {link} {PKG}').decode())
-        tap(r'^OK$')
+        tap(r'^OK$|^Add$', optional=True, timeout=25)
         wait_for_profile()
     configure(True)
     start()
@@ -114,47 +116,37 @@ def main():
     def request(path, host='10.0.2.2'):
         browser = 'io.github.circuitwizard_si.relaydeck.testbrowser/.Browser'
         shell('am', 'force-stop', browser.split('/')[0])
-        shell('am', 'start', '-n', browser, '-a', 'android.intent.action.VIEW', '-d', f'http://{host}:18314/{path}')
+        shell('am', 'start', '-n', browser, '-a', 'android.intent.action.VIEW', '-d', f'http://{host}:28314/{path}')
         time.sleep(3)
         shell('am', 'force-stop', browser.split('/')[0])
         start()
 
-    labels = ui()
-    assert {label for label, _ in labels} >= {'Rule', 'Global'}, 'Routing controls missing from home'
-    assert any(('Direct' in label and attrs.get('enabled') == 'false') or 'unavailable while leak protection' in label for label, attrs in labels), 'Direct not visibly blocked by protection'
-    for mode in ('Global', 'Rule'):
-        tap(r'^' + mode + r'$')
-        time.sleep(5)
-        Path(mode + '.png').write_bytes(adb('exec-out', 'screencap', '-p'))
-        request('mode-' + mode.lower(), '192.0.2.99')
-    fixture = Path('fixture-candidate.log').read_text()
-    print('Observed:', '\n'.join(line for line in fixture.splitlines() if 'mode-' in line))
-    assert re.search(r'PROXIED .*GET /mode-global ', fixture), 'Global traffic did not use the node'
-    assert re.search(r'PROXIED .*GET /mode-rule ', fixture), 'Protected rule mode did not proxy external traffic'
-    print('VPN active, checking browser via the selected node')
-    shell('cmd', 'statusbar', 'expand-notifications')
-    time.sleep(1)
-    Path(f'{stage}-notification.png').write_bytes(adb('exec-out', 'screencap', '-p'))
-    shell('cmd', 'statusbar', 'collapse')
-    url = f'http://192.0.2.99:18314/{stage}-page'
-    browser = 'io.github.circuitwizard_si.relaydeck.testbrowser/.Browser'
-    opened = shell('am', 'start', '-n', browser, '-a', 'android.intent.action.VIEW', '-d', url).decode()
-    print(opened.strip())
-    time.sleep(8)
-    Path(f'{stage}-page.png').write_bytes(adb('exec-out', 'screencap', '-p'))
-    fixture = Path('fixture-candidate.log' if stage == 'candidate' else 'fixture.log').read_text()
-    print('\n'.join(sorted(set(line for line in fixture.splitlines() if line.startswith('PROXIED')))))
-    assert f'GET /{stage}-page ' in fixture, 'Browser did not reach the test page through a node'
-    assert ' /probe ' in fixture, 'Node test did not reach the test site'
-    rendered = adb('logcat', '-d', '-s', 'RelayDeckQABrowser').decode()
-    assert 'VPN passage confirmed' in rendered, 'Browser did not render the proxied response'
-    print('Verified: VPN established, node test and browser traffic used the SOCKS tunnel')
-    if stage == 'candidate':
-        aapt = next(Path('/usr/local/lib/android/sdk/build-tools').glob('*/aapt'), None)
-        if aapt:
-            resources = subprocess.check_output([str(aapt), 'dump', 'resources', apk], text=True)
-            icon = re.search(r'resource (0x[0-9a-f]+) .*:drawable/ic_relaydeck_mark:', resources)
-            assert icon and icon.group(1) in messages, 'New notification resource was not posted'
+    def verify_outlet(name, port):
+        end = time.monotonic() + 85
+        while time.monotonic() < end:
+            request(name, '192.0.2.99')
+            log = Path('fixture-candidate.log').read_text()
+            if f'HTTP {port} /{name}' in log:
+                print(f'Actual traffic for {name} reached SOCKS {port}')
+                return
+        raise RuntimeError(f'Outlet for {name} never reached SOCKS {port}')
+
+    tap(r'^Choose region')
+    tap(r'Japan')
+    verify_outlet('home-JP', 28313)
+    tap(r'^Proxies(?:\n|$)')
+    for _ in range(4):
+        if tap(r'^Region.*🇯🇵', optional=True, timeout=5):
+            break
+        shell('input', 'swipe', '524', '1800', '524', '600', '400')
+    else:
+        raise RuntimeError('Region in the Proxies footer does not reflect home selection')
+    tap(r'Japan')
+    tap(r'Hong Kong')
+    shell('input', 'keyevent', '4')
+    tap(r'^Home(?:\n|$)')
+    assert any('Hong Kong' in label for label, _ in ui()), 'Home does not reflect Nodes selection'
+    verify_outlet('nodes-HK', 28312)
 
 try:
     main()

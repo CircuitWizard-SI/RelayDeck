@@ -1,7 +1,7 @@
 name: RelayDeck Android routing QA
 on:
   push:
-    branches: [qa/android-routing-033]
+    branches: [qa/region-034]
 
 permissions:
   contents: read
@@ -9,7 +9,7 @@ permissions:
 jobs:
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -19,8 +19,8 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          gh run download 47293613448 -n relaydeck-android -D candidate
-      - name: Test routing controls and traffic
+          gh run download 47303730436 -n relaydeck-android -D candidate
+      - name: Test the two region pickers
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 33

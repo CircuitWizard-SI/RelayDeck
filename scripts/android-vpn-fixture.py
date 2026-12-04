@@ -1,4 +1,5 @@
 import http.server
+import select
 import json
 import socket
 import socketserver
@@ -7,8 +8,8 @@ import threading
 import time
 
 TARGET = '192.0.2.99'
-PROFILE_PORT = 18311
-WEB_PORT = 18314
+PROFILE_PORT = 28311
+WEB_PORT = 28314
 
 
 def read(sock, n):
@@ -25,6 +26,7 @@ class Socks(socketserver.BaseRequestHandler):
     def handle(self):
         sock = self.request
         sock.settimeout(5)
+        print('ACCEPT', self.server.server_address[1], flush=True)
         try:
             _, n = read(sock, 2)
             read(sock, n)
@@ -40,19 +42,16 @@ class Socks(socketserver.BaseRequestHandler):
                 print('blocked', host, port, flush=True)
                 return
             sock.sendall(b'\x05\0\0\x01' + b'\0' * 6)
-            request = b''
-            while b'\r\n\r\n' not in request and len(request) < 8192:
-                request += read(sock, 1)
-            line = request.split(b'\r\n', 1)[0]
-            print('PROXIED', self.server.server_address[1], line.decode(), flush=True)
-            if b' /probe ' in line:
-                time.sleep(.08 if self.server.server_address[1] == 18312 else .14)
-                sock.sendall(b'HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n')
-            else:
-                body = b'<html><title>VPN passage confirmed</title><h1>VPN passage confirmed</h1></html>'
-                sock.sendall(b'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: ' + str(len(body)).encode() + b'\r\n\r\n' + body)
-        except (EOFError, OSError):
-            pass
+            with socket.create_connection(('127.0.0.1', self.server.server_address[1] + 10)) as upstream:
+                peers = {sock: upstream, upstream: sock}
+                while ready := select.select(list(peers), [], [], 6)[0]:
+                    for source in ready:
+                        data = source.recv(4096)
+                        if not data:
+                            return
+                        peers[source].sendall(data)
+        except (EOFError, OSError) as error:
+            print('fixture error', repr(error), flush=True)
 
 
 class Profile(http.server.BaseHTTPRequestHandler):
@@ -61,8 +60,8 @@ class Profile(http.server.BaseHTTPRequestHandler):
             self.send_error(404)
             return
         data = json.dumps({'outbounds': [
-            {'type': 'socks', 'tag': 'QA JP One', 'server': '10.0.2.2', 'server_port': 18312, 'version': '5'},
-            {'type': 'socks', 'tag': 'QA JP Two', 'server': '10.0.2.2', 'server_port': 18313, 'version': '5'},
+            {'type': 'socks', 'tag': '🇭🇰 QA Hong Kong', 'server': '10.0.2.2', 'server_port': 28312, 'version': '5'},
+            {'type': 'socks', 'tag': '🇯🇵 QA Japan', 'server': '10.0.2.2', 'server_port': 28313, 'version': '5'},
         ]}).encode()
         self.send_response(200)
         self.send_header('Content-Type', 'application/json')
@@ -74,19 +73,35 @@ class Profile(http.server.BaseHTTPRequestHandler):
 
 class Server(socketserver.ThreadingTCPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    allow_reuse_address = False
 
 
 class Direct(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        print('DIRECT', self.path, flush=True)
+    protocol_version = 'HTTP/1.1'
+
+    def do_HEAD(self):
+        time.sleep(.04)
         self.send_response(200)
+        self.send_header('Content-Length', '0')
         self.end_headers()
-        self.wfile.write(b'<html><title>Direct passage confirmed</title></html>')
 
-threading.Thread(target=http.server.ThreadingHTTPServer(('127.0.0.1', WEB_PORT), Direct).serve_forever, daemon=True).start()
+    def do_GET(self):
+        port = self.server.server_port - 10
+        print('HTTP', port, self.path, flush=True)
+        country = 'HK' if port == 28312 else 'JP'
+        body = json.dumps({'country_code': country, 'country': country, 'ip': f'192.0.2.{port - 28300}'}).encode() if self.path == '/ipinfo' else str(port).encode()
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json' if self.path == '/ipinfo' else 'text/plain')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
-with Server(('127.0.0.1', 18312), Socks) as one, Server(('127.0.0.1', 18313), Socks) as two:
+for port in (28322, 28323):
+    threading.Thread(target=http.server.ThreadingHTTPServer(('127.0.0.1', port), Direct).serve_forever, daemon=True).start()
+
+with Server(('127.0.0.1', 28312), Socks) as one, Server(('127.0.0.1', 28313), Socks) as two:
+    print('FIXTURE READY', flush=True)
     for server in (one, two):
         threading.Thread(target=server.serve_forever, daemon=True).start()
     http.server.ThreadingHTTPServer(('127.0.0.1', PROFILE_PORT), Profile).serve_forever()
+
