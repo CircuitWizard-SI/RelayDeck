@@ -1,0 +1,121 @@
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.parse import quote
+import xml.etree.ElementTree as ET
+
+PKG = 'io.github.circuitwizard_si.relaydeck'
+PREFS = f'/data/user/0/{PKG}/shared_prefs/FlutterSharedPreferences.xml'
+apk, stage = sys.argv[1:]
+
+def adb(*args):
+    p = subprocess.run(['adb', *args], check=True, capture_output=True, timeout=45)
+    return p.stdout
+
+def shell(*args):
+    return adb('shell', *args)
+
+def ui():
+    shell('uiautomator', 'dump', '/sdcard/relaydeck.xml')
+    xml = adb('exec-out', 'cat', '/sdcard/relaydeck.xml')
+    Path(f'{stage}-window.xml').write_bytes(xml)
+    return [(n.get('text') or n.get('content-desc') or '', n.attrib) for n in ET.fromstring(xml).iter('node')]
+
+def tap(pattern, optional=False, timeout=20):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            for label, attrs in ui():
+                if re.search(pattern, label, re.I):
+                    x0, y0, x1, y1 = map(int, re.findall(r'\d+', attrs['bounds']))
+                    shell('input', 'tap', str((x0+x1)//2), str((y0+y1)//2))
+                    print('Tapped', label.splitlines()[0])
+                    return True
+        except subprocess.CalledProcessError:
+            time.sleep(1)
+    if not optional:
+        raise RuntimeError(f'{pattern} not found')
+    return False
+
+def start():
+    shell('am', 'start', '-n', PKG+'/com.hiddify.hiddify.MainActivity')
+    time.sleep(2)
+
+def configure():
+    shell('am', 'force-stop', PKG)
+    preferences = ET.fromstring(adb('exec-out', 'cat', PREFS))
+    for name, kind, value in [
+        ('flutter.connection-test-url', 'string', 'http://192.0.2.99:18314/probe'),
+        ('flutter.relaydeck-leak-protection', 'boolean', 'true'),
+    ]:
+        for entry in list(preferences):
+            if entry.get('name') == name:
+                preferences.remove(entry)
+        entry = ET.SubElement(preferences, kind, name=name)
+        if kind == 'boolean':
+            entry.set('value', value)
+        else:
+            entry.text = value
+    local = Path('/tmp/relaydeck-qa-prefs.xml')
+    local.write_bytes(ET.tostring(preferences, encoding='utf-8', xml_declaration=True))
+    adb('push', str(local), '/data/local/tmp/relaydeck-qa-prefs.xml')
+    shell(f'cat /data/local/tmp/relaydeck-qa-prefs.xml > {PREFS}')
+
+def main():
+    adb('install', '-r', apk)
+    shell('pm', 'grant', PKG, 'android.permission.POST_NOTIFICATIONS')
+    start()
+    if stage == 'baseline':
+        tap(r'^Start$')
+        tap(r'^Add profile$')
+        time.sleep(.5)
+        shell('input', 'tap', '440', '1220')
+        shell('input', 'text', 'VPN-QA')
+        shell('input', 'keyevent', '4')
+        shell('input', 'tap', '440', '1410')
+        shell('input', 'text', 'http://10.0.2.2:18311/qa.json')
+        tap(r'^Add$')
+        time.sleep(3)
+        if not any('VPN-QA' in label for label, _ in ui()):
+            raise RuntimeError('Test subscription not saved')
+    configure()
+    start()
+    tap(r'^Tap to connect')
+    tap(r'^OK$|^Allow$', optional=True, timeout=10)
+    time.sleep(8)
+    state = shell('dumpsys', 'connectivity').decode()
+    Path(f'{stage}-connectivity.log').write_text(state)
+    if 'TRANSPORT_VPN' not in state and 'Transports: VPN' not in state:
+        raise RuntimeError('No Android VPN transport')
+    messages = shell('dumpsys', 'notification').decode()
+    Path(f'{stage}-notification.log').write_text(messages)
+    shell('cmd', 'statusbar', 'expand-notifications')
+    time.sleep(1)
+    Path(f'{stage}-notification.png').write_bytes(adb('exec-out', 'screencap', '-p'))
+    shell('cmd', 'statusbar', 'collapse')
+    url = f'http://192.0.2.99:18314/{stage}-page'
+    opened = shell('am', 'start', '-a', 'android.intent.action.VIEW', '-d', url).decode()
+    print(opened.strip())
+    time.sleep(8)
+    Path(f'{stage}-page.png').write_bytes(adb('exec-out', 'screencap', '-p'))
+    fixture = Path('fixture-candidate.log' if stage == 'candidate' else 'fixture.log').read_text()
+    print(fixture)
+    assert f'GET /{stage}-page ' in fixture, 'Browser did not reach the test page through a node'
+    assert ' /probe ' in fixture, 'Node test did not reach the test site'
+    print('Verified: VPN established, node test and browser traffic used the SOCKS tunnel')
+    if stage == 'candidate':
+        aapt = next(Path('/usr/local/lib/android/sdk/build-tools').glob('*/aapt'), None)
+        if aapt:
+            resources = subprocess.check_output([str(aapt), 'dump', 'resources', apk], text=True)
+            icon = re.search(r'resource (0x[0-9a-f]+) .*:drawable/ic_relaydeck_mark:', resources)
+            assert icon and f'id={icon.group(1)}' in messages, 'New notification resource was not posted'
+
+try:
+    main()
+finally:
+    try:
+        shell('am', 'force-stop', PKG)
+    except subprocess.SubprocessError:
+        pass
