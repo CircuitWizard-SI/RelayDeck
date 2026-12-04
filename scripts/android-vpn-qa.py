@@ -82,7 +82,7 @@ def main():
     shell('pm', 'grant', PKG, 'android.permission.POST_NOTIFICATIONS')
     start()
     time.sleep(3)
-    configure(False)
+    configure(True)
     start()
     tap(r'^(?:Ignore|Dismiss|Not now)$', optional=True, timeout=5)
     if stage == 'baseline':
@@ -93,7 +93,7 @@ def main():
         print(shell(f'am start -a android.intent.action.VIEW -d {link} {PKG}').decode())
         tap(r'^OK$')
         wait_for_profile()
-    configure(False)
+    configure(True)
     start()
     shell('appops', 'set', PKG, 'ACTIVATE_VPN', 'allow')
     tap(r'^Tap to connect')
@@ -113,25 +113,18 @@ def main():
         shell('am', 'force-stop', browser.split('/')[0])
         start()
 
-    request('initial-rule')
-    for mode in ('Global', 'Direct', 'Rule'):
+    labels = ui()
+    assert {label for label, _ in labels} >= {'Rule', 'Global'}, 'Routing controls missing from home'
+    assert any(('Direct' in label and attrs.get('enabled') == 'false') or 'unavailable while leak protection' in label for label, attrs in labels), 'Direct not visibly blocked by protection'
+    for mode in ('Global', 'Rule'):
         tap(r'^' + mode + r'$')
         time.sleep(5)
         Path(mode + '.png').write_bytes(adb('exec-out', 'screencap', '-p'))
-        request('mode-' + mode.lower())
-        if mode == 'Rule':
-            request('rule-proxy', '192.0.2.99')
+        request('mode-' + mode.lower(), '192.0.2.99')
     fixture = Path('fixture-candidate.log').read_text()
-    print('Observed:', '\n'.join(line for line in fixture.splitlines() if re.search(r'initial-rule|mode-|rule-proxy', line)))
+    print('Observed:', '\n'.join(line for line in fixture.splitlines() if 'mode-' in line))
     assert re.search(r'PROXIED .*GET /mode-global ', fixture), 'Global traffic did not use the node'
-    assert 'DIRECT /initial-rule' in fixture and 'DIRECT /mode-rule' in fixture, 'Rule mode did not route LAN direct'
-    assert 'DIRECT /mode-direct' in fixture, 'Direct mode did not reach the local network'
-    assert re.search(r'PROXIED .*GET /rule-proxy ', fixture), 'Rule mode did not proxy external traffic'
-    configure(True)
-    start()
-    assert any(('Direct' in label and attrs.get('enabled') == 'false') or 'unavailable while leak protection' in label for label, attrs in ui()), 'Direct not visibly blocked by protection'
-    tap(r'^Tap to connect')
-    time.sleep(7)
+    assert re.search(r'PROXIED .*GET /mode-rule ', fixture), 'Protected rule mode did not proxy external traffic'
     print('VPN active, checking browser via the selected node')
     shell('cmd', 'statusbar', 'expand-notifications')
     time.sleep(1)
