@@ -17,6 +17,7 @@ def shell(*args):
     return adb('shell', *args)
 
 def ui():
+    shell('rm', '-f', '/sdcard/relaydeck.xml')
     shell('uiautomator', 'dump', '/sdcard/relaydeck.xml')
     xml = adb('exec-out', 'cat', '/sdcard/relaydeck.xml')
     Path(f'{stage}-window.xml').write_bytes(xml)
@@ -32,7 +33,7 @@ def tap(pattern, optional=False, timeout=20):
                     shell('input', 'tap', str((x0+x1)//2), str((y0+y1)//2))
                     print('Tapped', label.splitlines()[0])
                     return True
-        except subprocess.CalledProcessError:
+        except (subprocess.CalledProcessError, ET.ParseError):
             time.sleep(1)
     if not optional:
         raise RuntimeError(f'{pattern} not found')
@@ -66,14 +67,15 @@ def main():
     adb('install', '-r', apk)
     shell('pm', 'grant', PKG, 'android.permission.POST_NOTIFICATIONS')
     start()
-    if stage == 'baseline':
-        tap(r'^Start$')
-        tap(r'^Add profile$')
+    tap(r'^Start$', optional=True, timeout=12)
+    if tap(r'^Add profile$', optional=True, timeout=10):
         time.sleep(.5)
-        shell('input', 'tap', '440', '1220')
+        title = next(a for t, a in ui() if t == 'Manually')
+        bottom = int(re.findall(r'\d+', title['bounds'])[-1])
+        shell('input', 'tap', '440', str(bottom+84))
         shell('input', 'text', 'VPN-QA')
         shell('input', 'keyevent', '4')
-        shell('input', 'tap', '440', '1410')
+        shell('input', 'tap', '440', str(bottom+271))
         shell('input', 'text', 'http://10.0.2.2:18311/qa.json')
         tap(r'^Add$')
         time.sleep(3)
@@ -118,6 +120,7 @@ try:
     main()
 finally:
     try:
+        Path(f'{stage}-last.png').write_bytes(adb('exec-out', 'screencap', '-p'))
         shell('am', 'force-stop', PKG)
     except subprocess.SubprocessError:
         pass
