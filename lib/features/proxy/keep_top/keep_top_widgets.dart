@@ -378,7 +378,7 @@ class KeepTopFooter extends HookConsumerWidget {
     final keepTop = profile.keepTop;
     // the proxies the user chose run, and only them; the core runs them all when none is left
     final chosen = profile.keepTags.isNotEmpty && listed < total;
-    final regions = profile.userOverride?.keepTopCountries ?? const <String>[];
+    final regions = profile.regionCountries;
     // every one that answers, of the regions when there are: the count is known after the test
     final answering = keepTop == keepTopAnswering || (keepTop <= 0 && regions.isNotEmpty);
     final keeping = chosen || answering || (keepTop > 0 && total > keepTop);
@@ -397,7 +397,14 @@ class KeepTopFooter extends HookConsumerWidget {
 
     Future<void> setRegions(Set<String> value) async {
       if (!setEquals(value, regions.toSet())) {
-        await apply((notifier) => notifier.set(profile, keepTop, countries: value.toList()));
+        await apply((notifier) async {
+          if (!await notifier.setRegions(profile.id, value.toList()) && context.mounted) {
+            final zh = Localizations.localeOf(context).languageCode == 'zh';
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(zh ? '未能保存地区设置，请重试。' : 'Could not save the region. Try again.')));
+          }
+        });
       }
       if (context.mounted) ticked.value = null;
     }

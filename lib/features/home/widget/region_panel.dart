@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:hiddify/features/home/widget/relay_surface.dart';
+import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/keep_top/country_names.dart';
 import 'package:hiddify/features/proxy/keep_top/keep_tags_dialog.dart' show flagOf;
+import 'package:hiddify/features/proxy/keep_top/keep_top.dart';
 import 'package:hiddify/features/proxy/region/region_routing.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -39,15 +41,15 @@ class RegionPanel extends ConsumerWidget {
     final state = ref.watch(regionRoutingProvider);
     final zh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
-    final label = state.region == null ? (zh ? '选择地区' : 'Choose region') : _name(state.region!, zh);
-    final active = state.region != null;
+    final active = state.regions.isNotEmpty;
+    final label = active ? state.regions.map((code) => _name(code, zh)).join(' / ') : (zh ? '选择地区' : 'Choose region');
     final String detail;
     if (state.testing) {
       detail = zh ? '正在扫描本地区节点' : 'Scanning nodes in this region';
     } else if (state.failed) {
       detail = zh ? '部分策略未能切换，稍后复测' : 'Some groups could not switch. Retrying soon.';
     } else if (state.matched == 0) {
-      detail = zh ? '暂无可用结果，保留当前策略' : 'No usable result. Current selections kept.';
+      detail = zh ? '尚未找到所选地区的可用节点' : 'No working node found in the selected regions yet';
     } else if (state.matched case final count?) {
       final delay = state.fastest == null ? '' : ' · ${state.fastest} ms';
       detail = zh
@@ -66,8 +68,8 @@ class RegionPanel extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ListTile(
-            leading: active
-                ? Text(flagOf(state.region!), style: const TextStyle(fontSize: 23))
+            leading: state.regions.length == 1
+                ? Text(flagOf(state.regions.single), style: const TextStyle(fontSize: 23))
                 : const RelayGlyph(Icons.radar_rounded),
             title: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
             subtitle: Column(
@@ -100,7 +102,8 @@ class RegionPanel extends ConsumerWidget {
   }
 
   Future<void> _showRegions(BuildContext context, WidgetRef ref, bool zh) async {
-    final current = ref.read(regionRoutingProvider).region;
+    final current = ref.read(regionRoutingProvider).regions;
+    final manual = ref.read(activeProfileProvider).valueOrNull?.keepTags.isNotEmpty ?? false;
     final profileProvider = profileRegionsProvider(profileId);
     ref.invalidate(profileProvider);
     final selected = await showModalBottomSheet<String>(
@@ -117,7 +120,7 @@ class RegionPanel extends ConsumerWidget {
         builder: (context, sheetRef, _) {
           final counts = sheetRef.watch(profileProvider).valueOrNull ?? {};
           final known = counts.keys.toList()..sort((a, b) => counts[b]!.compareTo(counts[a]!));
-          final regions = <String>{...known, ..._common};
+          final regions = <String>{...current, ...known, ..._common};
           return SafeArea(
             top: false,
             minimum: const EdgeInsets.fromLTRB(12, 14, 12, 12),
@@ -142,7 +145,11 @@ class RegionPanel extends ConsumerWidget {
                         style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
                       ),
                       subtitle: Text(
-                        zh ? '当前节点持续高延迟或不可用时才自动切换' : 'Switches when the current node stays slow or unreachable',
+                        manual
+                            ? (zh ? '选择地区后改为按地区自动选节点' : 'Choosing a region replaces the manual node list')
+                            : (zh
+                                  ? '与节点页同步 · 当前节点持续高延迟或不可用时才自动切换'
+                                  : 'Synced with Nodes. Switches when the current node stays slow or unreachable.'),
                       ),
                       trailing: IconButton(
                         tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
@@ -159,7 +166,7 @@ class RegionPanel extends ConsumerWidget {
                             ListTile(
                               leading: Text(flagOf(code), style: const TextStyle(fontSize: 23)),
                               title: Text(_name(code, zh)),
-                              trailing: current == code
+                              trailing: current.contains(code)
                                   ? const Icon(Icons.check_circle_rounded)
                                   : switch (counts[code]) {
                                       final int count => Text(zh ? '$count 个节点' : '$count nodes'),
@@ -167,11 +174,11 @@ class RegionPanel extends ConsumerWidget {
                                     },
                               onTap: () => Navigator.pop(context, code),
                             ),
-                          if (current != null)
+                          if (current.isNotEmpty)
                             ListTile(
                               leading: const Icon(Icons.clear_rounded),
                               title: Text(zh ? '取消地区限制' : 'Clear region preference'),
-                              subtitle: Text(zh ? '保留当前的策略选择' : 'Keep the current group selections'),
+                              subtitle: Text(zh ? '恢复从所有地区选节点' : 'Allow nodes from all regions'),
                               onTap: () => Navigator.pop(context, ''),
                             ),
                         ],
@@ -187,10 +194,11 @@ class RegionPanel extends ConsumerWidget {
     );
     if (!context.mounted || selected == null) return;
     final routing = ref.read(regionRoutingProvider.notifier);
-    if (selected.isEmpty) {
-      await routing.clear();
-    } else {
-      await routing.choose(selected);
+    final saved = selected.isEmpty ? await routing.clear(profileId) : await routing.choose(profileId, selected);
+    if (!saved && context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(zh ? '未能保存地区设置，请重试。' : 'Could not save the region. Try again.')));
     }
   }
 }

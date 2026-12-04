@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
-import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/data/proxy_data_providers.dart';
 import 'package:hiddify/features/proxy/keep_top/keep_top.dart';
@@ -14,7 +13,7 @@ import 'package:hiddify/utils/custom_loggers.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 typedef RegionRoutingState = ({
-  String? region,
+  List<String> regions,
   bool testing,
   bool failed,
   int? matched,
@@ -27,30 +26,32 @@ typedef RegionRoutingState = ({
 const regionRetestInterval = Duration(minutes: 1);
 const _retryInterval = Duration(seconds: 15);
 
-RegionRoutingState _blank({String? region}) =>
-    (region: region, testing: false, failed: false, matched: null, skipped: 0, fastest: null, switched: 0, node: null);
+RegionRoutingState _blank(List<String> regions) => (
+  regions: regions,
+  testing: false,
+  failed: false,
+  matched: null,
+  skipped: 0,
+  fastest: null,
+  switched: 0,
+  node: null,
+);
 
 final regionRoutingProvider = NotifierProvider<RegionRouting, RegionRoutingState>(RegionRouting.new);
 
 final profileRegionsProvider = FutureProvider.autoDispose.family<Map<String, int>, String>((ref, profileId) async {
-  final file = ref.watch(profilePathResolverProvider).file(profileId);
-  final proxies = await readProfileProxies(file);
-  final counts = <String, int>{};
-  for (final proxy in proxies) {
-    if (regionOfTag(proxy.tag) case final region?) {
-      counts.update(region, (count) => count + 1, ifAbsent: () => 1);
-    }
-  }
-  return counts;
+  final profile = await ref.watch(activeProfileProvider.future);
+  if (profile?.id != profileId) return const {};
+  return {
+    for (final (code, count) in await ref.read(keepTopNotifierProvider.notifier).countries(profile!)) code: count,
+  };
 });
 
 class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
   int _revision = 0;
-  String? _profileId;
   StreamIterator<List<OutboundGroup>>? _events;
   Timer? _timer;
   Future<void>? _round;
-  Future<void> _save = Future.value();
   final _failover = RegionFailover();
 
   void _cancelPending() {
@@ -75,22 +76,51 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
 
   @override
   RegionRoutingState build() {
-    final profileId = ref.watch(activeProfileProvider.select((profile) => profile.valueOrNull?.id));
-    _profileId = profileId;
+    final profile = ref.watch(
+      activeProfileProvider.select((value) {
+        final profile = value.valueOrNull;
+        return (
+          id: profile?.id,
+          manual: profile?.keepTags.isNotEmpty ?? false,
+          countries: profile?.userOverride?.keepTopCountries?.join(','),
+        );
+      }),
+    );
     _cancelPending();
     ref.onDispose(_cancelPending);
     final prefs = ref.watch(sharedPreferencesProvider).valueOrNull;
-    final region = profileId == null ? null : prefs?.getString(_key(profileId));
+    final regions = List<String>.unmodifiable(
+      profile.manual || (profile.countries ?? '').isEmpty ? const <String>[] : profile.countries!.split(','),
+    );
+    if (profile.id case final id? when prefs != null) {
+      if (prefs.getString(_key(id)) case final legacy?) {
+        final settings = ref.read(keepTopNotifierProvider.notifier);
+        unawaited(
+          Future.microtask(() async {
+            try {
+              if (profile.manual ||
+                  profile.countries != null ||
+                  !RegExp(r'^[A-Z]{2}$').hasMatch(legacy) ||
+                  await settings.setRegions(id, [legacy], migrate: true)) {
+                await prefs.remove(_key(id));
+              }
+            } catch (error, stackTrace) {
+              loggy.warning('Could not migrate preferred region', error, stackTrace);
+            }
+          }),
+        );
+      }
+    }
     ref.listen(connectionNotifierProvider.select((status) => status.valueOrNull), (previous, next) {
-      if (_isReady(next) && (!_isReady(previous) || next is NoAvailableProxies && previous is! NoAvailableProxies)) {
+      if (_isReady(next) && previous != next) {
         _schedule(Duration.zero);
       } else if (next == null || next is Disconnecting || next is Disconnected || next is HotReloading) {
         _cancelPending();
-        state = _blank(region: state.region);
+        state = _blank(state.regions);
       }
     });
     _schedule(Duration.zero);
-    return _blank(region: region);
+    return _blank(regions);
   }
 
   bool _isReady(ConnectionStatus? status) => status is Connected || status is Waiting || status is NoAvailableProxies;
@@ -114,9 +144,9 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
       if (identical(_round, pending)) _round = null;
     }
     if (revision != _revision || !_isReady(ref.read(connectionNotifierProvider).valueOrNull)) return;
-    final region = state.region;
-    if (region == null) return;
-    final nextRound = _apply(region, revision);
+    final regions = state.regions;
+    if (regions.isEmpty) return;
+    final nextRound = _apply(regions, revision);
     _round = nextRound;
     try {
       await nextRound;
@@ -134,41 +164,16 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
   }
 
   Future<void> retest() async {
-    if (state.region != null && !state.testing) _schedule(Duration.zero);
+    if (state.regions.isNotEmpty && !state.testing) _schedule(Duration.zero);
   }
 
-  Future<void> choose(String region) => _setRegion(region);
+  Future<bool> choose(String id, String region) => ref.read(keepTopNotifierProvider.notifier).setRegions(id, [region]);
 
-  Future<void> clear() => _setRegion(null);
+  Future<bool> clear(String id) => ref.read(keepTopNotifierProvider.notifier).setRegions(id, const []);
 
-  Future<void> _setRegion(String? region) async {
-    final id = _profileId;
-    if (id == null) return;
-    _cancelPending();
-    final revision = _revision;
-    final prefs = ref.read(sharedPreferencesProvider).requireValue;
-    state = _blank(region: region);
-    // Save in input order even if two selections are made in quick succession.
-    final save = _save.then((_) async {
-      if (region == null) {
-        await prefs.remove(_key(id));
-      } else {
-        await prefs.setString(_key(id), region);
-      }
-    });
-    _save = save.then(
-      (_) {},
-      onError: (Object error, StackTrace stack) {
-        loggy.warning('Could not save preferred region', error, stack);
-      },
-    );
-    await _save;
-    if (revision == _revision && region != null) _schedule(Duration.zero);
-  }
-
-  Future<void> _apply(String region, int revision) async {
+  Future<void> _apply(List<String> regions, int revision) async {
     state = (
-      region: region,
+      regions: regions,
       testing: true,
       failed: false,
       matched: state.matched,
@@ -194,7 +199,7 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
       }
       if (revision != _revision) return;
       var groups = events.current;
-      final requested = regionTestTargets(groups, region);
+      final requested = regionTestTargets(groups, regions.toSet());
       final initialTimes = _timesOf(groups, requested);
       final fresh = <String>{};
       if (requested.isNotEmpty) {
@@ -221,7 +226,7 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
         }
       }
       if (revision != _revision) return;
-      final plan = planRegionSelections(groups, region, fresh, failover: _failover);
+      final plan = planRegionSelections(groups, regions.toSet(), fresh, failover: _failover);
       _failover.finishRound();
       final current = {for (final group in groups.where((group) => group.selectable)) group.tag: group.selected};
       final blocked = <String>{};
@@ -261,7 +266,7 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
       }
       if (revision == _revision) {
         state = (
-          region: region,
+          regions: regions,
           testing: false,
           failed: failed,
           matched: matched,

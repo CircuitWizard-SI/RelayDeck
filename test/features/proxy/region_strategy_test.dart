@@ -21,7 +21,7 @@ void main() {
         selector('Other', [wrongRegion]),
         OutboundGroup(tag: 'Automatic', selectable: false, items: [fast]),
       ],
-      'JP',
+      {'JP'},
       {slow.tag, fast.tag, failed.tag, wrongRegion.tag},
     );
     expect(choices.map((choice) => (choice.group, choice.tag, choice.delay)), [
@@ -37,7 +37,7 @@ void main() {
         [
           selector('Main', [failed]),
         ],
-        'JP',
+        {'JP'},
         {failed.tag},
       ),
       isEmpty,

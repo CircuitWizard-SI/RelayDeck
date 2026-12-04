@@ -60,10 +60,10 @@ bool isRegionalNode(OutboundInfo item) =>
     !const {'block', 'direct', 'dns', 'reject', 'selector', 'urltest'}.contains(item.type.toLowerCase()) &&
     !item.tag.contains('§hide§');
 
-Set<String> regionTestTargets(Iterable<OutboundGroup> groups, String region) => {
+Set<String> regionTestTargets(Iterable<OutboundGroup> groups, Set<String> regions) => {
   for (final group in groups.where((group) => group.selectable))
     for (final item in group.items)
-      if (isRegionalNode(item) && regionOfOutbound(item) == region) item.tag,
+      if (isRegionalNode(item) && regions.contains(regionOfOutbound(item))) item.tag,
 };
 
 typedef RegionSelection = ({String group, String tag, String node, int delay});
@@ -110,7 +110,7 @@ class RegionFailover {
 /// Children are emitted first so selecting a parent never routes to a stale child.
 List<RegionSelection> planRegionSelections(
   Iterable<OutboundGroup> groups,
-  String region,
+  Set<String> regions,
   Set<String> retested, {
   RegionFailover? failover,
 }) {
@@ -150,7 +150,7 @@ List<RegionSelection> planRegionSelections(
           !item.resting &&
           item.status != Status.FAILED &&
           retested.contains(item.tag) &&
-          regionOfOutbound(item) == region &&
+          regions.contains(regionOfOutbound(item)) &&
           ConnectionConst.isValidDelay(item.urlTestDelay)) {
         choice = (group: tag, tag: item.tag, node: item.tag, delay: item.urlTestDelay);
       } else {
@@ -165,7 +165,7 @@ List<RegionSelection> planRegionSelections(
       }
     }
     final active = selectedNode(group);
-    if (failover != null && active != null && regionOfOutbound(active) == region) {
+    if (failover != null && active != null && regions.contains(regionOfOutbound(active))) {
       // A healthy child may be deliberately slower than another candidate. A
       // child that has already planned a failover can keep its parent in place.
       if (selectedChoice != null && selectedChoice.node != active.tag) {

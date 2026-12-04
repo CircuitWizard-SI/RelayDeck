@@ -31,6 +31,10 @@ enum _IpPureTest {
   Uri url(bool chinese) => Uri.https('ippure.com', chinese ? path : englishPath);
 }
 
+String _cloudflareHint(bool zh) => zh
+    ? '风险指数反映当前出口和浏览器触发网站验证的可能性。对比节点时，请在同一浏览器里复测，并用「出口检测」确认 IP 已切换。'
+    : 'This score estimates challenge risk for your exit and browser. Compare nodes in the same browser and confirm the IP changed in Outbound IP.';
+
 Future<void> openIpPureChecks(BuildContext context) =>
     Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const _IpPureChecksPage()));
 
@@ -112,6 +116,7 @@ class _AndroidVpnTests extends ConsumerWidget {
       for (final test in _IpPureTest.values)
         ListTile(
           title: Text(zh ? test.zh : test.en),
+          subtitle: test == _IpPureTest.cloudflare ? Text(_cloudflareHint(zh)) : null,
           trailing: const Icon(Icons.open_in_new_rounded),
           onTap: () async {
             final route = ref.read(_browserRouteProvider);
@@ -284,6 +289,11 @@ class _IpPureBrowserState extends State<_IpPureBrowser> {
               ),
             ),
           ),
+          if (_test == _IpPureTest.cloudflare)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(_cloudflareHint(widget.zh), style: Theme.of(context).textTheme.bodySmall),
+            ),
           if (_loading) const LinearProgressIndicator(),
           if (_error case final error?) Padding(padding: const EdgeInsets.all(12), child: Text(error)),
           if (_ready)
