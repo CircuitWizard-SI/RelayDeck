@@ -53,7 +53,9 @@ def wait_for_profile():
 
 def start():
     shell('am', 'start', '-n', PKG+'/com.hiddify.hiddify.MainActivity')
-    time.sleep(2)
+    # Android can expose Flutter semantics while the launch overlay still
+    # owns the touch target. Wait for the foreground window to accept input.
+    time.sleep(9)
 
 def configure(protected):
     shell('am', 'force-stop', PKG)
@@ -96,10 +98,14 @@ def main():
     configure(True)
     start()
     shell('appops', 'set', PKG, 'ACTIVATE_VPN', 'allow')
+    Path('home-before.png').write_bytes(adb('exec-out', 'screencap', '-p'))
     tap(r'^Tap to connect')
     tap(r'^OK$|^Allow$', optional=True, timeout=10)
-    time.sleep(8)
-    state = shell('dumpsys', 'connectivity').decode()
+    for _ in range(10):
+        state = shell('dumpsys', 'connectivity').decode()
+        if re.search(r'ni\{VPN CONNECTED|Transports: (?:\w+\|)*VPN\b', state):
+            break
+        time.sleep(2)
     Path(f'{stage}-connectivity.log').write_text(state)
     if not re.search(r'ni\{VPN CONNECTED|Transports: (?:\w+\|)*VPN\b', state):
         raise RuntimeError('No Android VPN transport')
