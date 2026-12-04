@@ -4,6 +4,7 @@ import socket
 import socketserver
 import struct
 import threading
+import time
 
 TARGET = '192.0.2.99'
 PROFILE_PORT = 18311
@@ -45,6 +46,7 @@ class Socks(socketserver.BaseRequestHandler):
             line = request.split(b'\r\n', 1)[0]
             print('PROXIED', self.server.server_address[1], line.decode(), flush=True)
             if b' /probe ' in line:
+                time.sleep(.08 if self.server.server_address[1] == 18312 else .14)
                 sock.sendall(b'HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n')
             else:
                 body = b'<html><title>VPN passage confirmed</title><h1>VPN passage confirmed</h1></html>'

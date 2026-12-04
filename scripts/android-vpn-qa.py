@@ -107,17 +107,17 @@ def main():
     Path(f'{stage}-notification.png').write_bytes(adb('exec-out', 'screencap', '-p'))
     shell('cmd', 'statusbar', 'collapse')
     url = f'http://192.0.2.99:18314/{stage}-page'
-    webview = 'org.chromium.webview_shell/.WebViewBrowserActivity'
-    packages = shell('pm', 'list', 'packages', 'org.chromium.webview_shell')
-    component = ['-n', webview] if b'org.chromium.webview_shell' in packages else []
-    opened = shell('am', 'start', *component, '-a', 'android.intent.action.VIEW', '-d', url).decode()
+    browser = 'io.github.circuitwizard_si.relaydeck.testbrowser/.Browser'
+    opened = shell('am', 'start', '-n', browser, '-a', 'android.intent.action.VIEW', '-d', url).decode()
     print(opened.strip())
     time.sleep(8)
     Path(f'{stage}-page.png').write_bytes(adb('exec-out', 'screencap', '-p'))
     fixture = Path('fixture-candidate.log' if stage == 'candidate' else 'fixture.log').read_text()
-    print(fixture)
+    print('\n'.join(sorted(set(line for line in fixture.splitlines() if line.startswith('PROXIED')))))
     assert f'GET /{stage}-page ' in fixture, 'Browser did not reach the test page through a node'
     assert ' /probe ' in fixture, 'Node test did not reach the test site'
+    rendered = adb('logcat', '-d', '-s', 'RelayDeckQABrowser').decode()
+    assert 'VPN passage confirmed' in rendered, 'Browser did not render the proxied response'
     print('Verified: VPN established, node test and browser traffic used the SOCKS tunnel')
     if stage == 'candidate':
         aapt = next(Path('/usr/local/lib/android/sdk/build-tools').glob('*/aapt'), None)

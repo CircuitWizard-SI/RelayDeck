@@ -5,8 +5,6 @@ timeout 20 adb wait-for-device
 adb shell wm size 1080x2280
 adb shell wm density 440
 adb shell input keyevent 82
-python -u scripts/android-vpn-fixture.py > fixture.log 2>&1 &
-fixture_pid=$!
-cp fixture.log fixture-initial.log
-mv fixture.log fixture-candidate.log
+bash scripts/android-vpn-browser.sh
+python -u scripts/android-vpn-fixture.py > fixture-candidate.log 2>&1 &
 python -u scripts/android-vpn-qa.py candidate/RelayDeck-Android-x86_64.apk candidate
