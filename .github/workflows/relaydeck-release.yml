@@ -116,6 +116,13 @@ jobs:
       - name: Package installer
         shell: pwsh
         run: |
+          foreach ($name in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            $file = Get-Item "build/windows/x64/runner/Release/$name" -ErrorAction Stop
+            $version = $file.VersionInfo
+            if ($version.FileMajorPart -eq 14 -and $version.FileMinorPart -lt 40) {
+              throw "Stale Visual C++ runtime in bundle: $name $($version.FileVersion)"
+            }
+          }
           $compiler = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (!(Test-Path -LiteralPath $compiler)) {
             choco install innosetup --yes --no-progress
