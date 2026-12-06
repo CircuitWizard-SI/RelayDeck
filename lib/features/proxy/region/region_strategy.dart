@@ -4,25 +4,73 @@ import 'package:hiddify/features/proxy/keep_top/keep_tags_dialog.dart' show coun
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
 
 const _regionAliases = <String, List<String>>{
-  'HK': ['香港', 'hong kong', 'hongkong', 'hkg'],
-  'JP': ['日本', '东京', '東京', '大阪', 'japan', 'tokyo', 'osaka', 'nrt', 'kix'],
-  'SG': ['新加坡', '狮城', '獅城', 'singapore', 'sgp'],
-  'TW': ['台湾', '臺灣', '台灣', '台北', '臺北', 'taiwan', 'taipei', 'tpe'],
-  'US': ['美国', '美國', '洛杉矶', '洛杉磯', '西雅图', '紐約', '纽约', 'united states', 'usa', 'lax', 'sfo'],
-  'KR': ['韩国', '韓國', '首尔', '首爾', 'south korea', 'korea', 'seoul', 'icn'],
-  'GB': ['英国', '英國', '伦敦', '倫敦', 'united kingdom', 'london', 'uk'],
-  'DE': ['德国', '德國', '法兰克福', '法蘭克福', 'germany', 'frankfurt'],
-  'AU': ['澳洲', '澳大利亚', '澳大利亞', '悉尼', 'sydney', 'australia'],
-  'CA': ['加拿大', '多伦多', '多倫多', '温哥华', '溫哥華', 'canada'],
-  'FR': ['法国', '法國', '巴黎', 'france', 'paris'],
-  'NL': ['荷兰', '荷蘭', 'amsterdam', 'netherlands'],
-  'MY': ['马来西亚', '馬來西亞', 'malaysia'],
-  'TH': ['泰国', '泰國', 'thailand', 'bangkok'],
-  'VN': ['越南', 'vietnam'],
-  'ID': ['印度尼西亚', '印度尼西亞', '印尼', 'indonesia'],
-  'IN': ['印度', 'india'],
+  'HK': ['香港', 'hong kong', 'hongkong', 'hkg', 'hkbn', 'hkt', 'pccw', 'hk'],
+  'JP': ['日本', '东京', '東京', '大阪', 'japan', 'tokyo', 'osaka', 'nrt', 'kix', 'jp'],
+  'SG': ['新加坡', '狮城', '獅城', 'singapore', 'sgp', 'sin', 'sg'],
+  'TW': ['台湾', '臺灣', '台灣', '台北', '臺北', 'taiwan', 'taipei', 'tpe', 'hinet', 'tw'],
+  'US': [
+    '美国',
+    '美國',
+    '洛杉矶',
+    '洛杉磯',
+    '西雅图',
+    '西雅圖',
+    '纽约',
+    '紐約',
+    '圣何塞',
+    '聖何塞',
+    '硅谷',
+    '矽谷',
+    '芝加哥',
+    '达拉斯',
+    '達拉斯',
+    '凤凰城',
+    '鳳凰城',
+    '俄勒冈',
+    '弗吉尼亚',
+    'united states',
+    'usa',
+    'los angeles',
+    'san jose',
+    'seattle',
+    'silicon valley',
+    'dallas',
+    'chicago',
+    'phoenix',
+    'lax',
+    'sfo',
+    'sjc',
+    'nyc',
+    'sea',
+    'ord',
+  ],
+  'KR': ['韩国', '韓國', '首尔', '首爾', '釜山', 'south korea', 'korea', 'seoul', 'icn', 'kr'],
+  'GB': ['英国', '英國', '伦敦', '倫敦', 'united kingdom', 'britain', 'london', 'lhr', 'uk', 'gb'],
+  'DE': ['德国', '德國', '法兰克福', '法蘭克福', 'germany', 'frankfurt', 'fra', 'de'],
+  'AU': ['澳洲', '澳大利亚', '澳大利亞', '悉尼', '墨尔本', 'sydney', 'melbourne', 'australia', 'au'],
+  'CA': ['加拿大', '多伦多', '多倫多', '温哥华', '溫哥華', 'canada', 'toronto', 'vancouver', 'ca'],
+  'FR': ['法国', '法國', '巴黎', 'france', 'paris', 'cdg', 'fr'],
+  'NL': ['荷兰', '荷蘭', '阿姆斯特丹', 'amsterdam', 'netherlands', 'ams', 'nl'],
+  'RU': ['俄罗斯', '俄羅斯', '莫斯科', 'russia', 'moscow', 'ru'],
+  'TR': ['土耳其', '伊斯坦布尔', 'turkey', 'turkiye', 'istanbul', 'tr'],
+  'AR': ['阿根廷', 'argentina', 'buenos aires'],
+  'BR': ['巴西', '圣保罗', 'brazil', 'sao paulo', 'br'],
+  'CH': ['瑞士', '苏黎世', 'switzerland', 'zurich', 'ch'],
+  'SE': ['瑞典', '斯德哥尔摩', 'sweden', 'stockholm'],
+  'PL': ['波兰', '波蘭', '华沙', 'poland', 'warsaw', 'pl'],
+  'PH': ['菲律宾', '菲律賓', '马尼拉', 'philippines', 'manila', 'ph'],
+  'AE': ['阿联酋', '阿聯酋', '迪拜', '杜拜', 'dubai', 'uae', 'ae'],
+  'MY': ['马来西亚', '馬來西亞', '吉隆坡', 'malaysia', 'kuala lumpur', 'kul'],
+  'TH': ['泰国', '泰國', '曼谷', 'thailand', 'bangkok', 'bkk', 'th'],
+  'VN': ['越南', '胡志明', '河内', 'vietnam', 'vn'],
+  'ID': ['印度尼西亚', '印度尼西亞', '印尼', '雅加达', 'indonesia', 'jakarta'],
+  'IN': ['印度', '孟买', '新德里', 'india', 'mumbai'],
   'CN': ['中国大陆', '中國大陸', 'china mainland', 'mainland china'],
 };
+
+// Lowercase two-letter codes that collide with common English words are only matched
+// when immediately followed by digits or a separator at the start of a tag (e.g. us01, us-west).
+final _prefixedAmbiguousCode = RegExp(r'^(us|in|id|my|ar|se)(?=\d|[-_\s])');
 
 String? regionOfTag(String tag) {
   final flag = countryOf(tag);
@@ -42,8 +90,13 @@ String? regionOfTag(String tag) {
       }
     }
   }
+  final prefixed = _prefixedAmbiguousCode.firstMatch(lower.trimLeft());
+  if (prefixed != null) {
+    final code = prefixed.group(1)!.toUpperCase();
+    if (countryNames.containsKey(code)) return code;
+  }
   for (final token in tokens) {
-    // Short lower-case words such as “in” are too ambiguous.
+    // Short lower-case words such as “in” are too ambiguous in free text.
     if (token.length == 2 && token == token.toUpperCase() && countryNames.containsKey(token)) return token;
   }
   return null;

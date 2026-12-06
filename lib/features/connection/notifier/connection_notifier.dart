@@ -179,7 +179,7 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
   }
 
   Future<bool> setRoutingMode(RoutingMode mode) async {
-    if (mode != mode.withProtection(ref.read(ConfigOptions.leakProtection))) return false;
+    if (mode != mode.withProtection(ref.read(ConfigOptions.effectiveLeakProtection))) return false;
     await ref.read(ConfigOptions.routingMode.notifier).update(mode);
     if (ref.read(ConfigOptions.routingMode) != mode) return false;
     final profile = ref.read(activeProfileProvider).valueOrNull;

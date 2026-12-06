@@ -68,4 +68,20 @@ void main() {
     expect(quality.medianMs, 170);
     expect(quality.variationMs, 80);
   });
+
+  test('classifies geo-blocked redirects as restricted rather than reachable', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final probe = NetworkProbe(port: server.port);
+    addTearDown(probe.close);
+    addTearDown(() => server.close(force: true));
+    final watched = server.first.then((request) async {
+      request.response.statusCode = 302;
+      request.response.headers.set(HttpHeaders.locationHeader, 'https://service.invalid/unsupported-region');
+      await request.response.close();
+    });
+    final result = await probe.checkService(Uri.parse('http://service.invalid/'));
+    await watched;
+    expect(result.status, ServiceReachability.restricted);
+    expect(result.httpStatus, 302);
+  });
 }

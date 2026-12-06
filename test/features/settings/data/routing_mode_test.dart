@@ -56,6 +56,10 @@ void main() {
     final directRules = RouteRule()..mergeFromProto3Json(direct.routeRule);
     expect(direct.enableFakeDns, isFalse);
     expect(directRules.rules.last.ipCidrs, ['0.0.0.0/0', '::/0']);
+    // Direct fallback rules must strictly follow preserved block rules.
+    expect(directRules.rules[0].name, 'blocked');
+    expect(directRules.rules[1].listOrder, greaterThan(directRules.rules[0].listOrder));
+    expect(directRules.rules[2].listOrder, greaterThan(directRules.rules[1].listOrder));
     expect(container.read(sharedPreferencesProvider).requireValue.getString(routingModeKey), 'direct');
 
     await select(RoutingMode.rule);
@@ -76,6 +80,17 @@ void main() {
       expect(rules.rules.first.protocols, [Protocol.stun]);
       expect(rules.rules.every((rule) => rule.outbound != Outbound.direct), isTrue);
     }
+  });
+
+  test('non-VPN service mode does not deadlock direct routing when leak protection preference is true', () async {
+    await container.read(ConfigOptions.serviceMode.notifier).update(ServiceMode.systemProxy);
+    await container.read(ConfigOptions.leakProtection.notifier).update(true);
+    await container.read(ConfigOptions.routingMode.notifier).update(RoutingMode.direct);
+    expect(container.read(ConfigOptions.effectiveLeakProtection), isFalse);
+    final repo = container.read(configOptionRepositoryProvider);
+    final options = repo.fullOptionsOverrided(jsonEncode(override)).getOrElse((error) => throw error);
+    final rules = RouteRule()..mergeFromProto3Json(options.routeRule);
+    expect(rules.rules.any((rule) => rule.name == 'relaydeck:direct-ip'), isTrue);
   });
 }
 

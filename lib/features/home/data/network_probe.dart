@@ -110,11 +110,19 @@ class LinkQuality {
   }
 }
 
+const _browserUserAgent =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+final _restrictedRedirectPattern = RegExp(
+  '(unsupported|not[-_]?available|unavailable|blocked|restricted|geo[-_]?block|sorry)',
+  caseSensitive: false,
+);
+
 class NetworkProbe {
   NetworkProbe({required int port, String password = ''})
     : _client = HttpClient()
         ..connectionTimeout = const Duration(seconds: 4)
-        ..userAgent = 'RelayDeck'
+        ..userAgent = _browserUserAgent
         ..findProxy = ((_) => 'PROXY 127.0.0.1:$port') {
     if (password.isNotEmpty) {
       final challenged = <(String, int, String?)>{};
@@ -157,8 +165,15 @@ class NetworkProbe {
   Future<ServiceCheck> checkService(Uri uri) async {
     final timer = Stopwatch()..start();
     try {
-      final code = await _request(uri).timeout(_requestTimeout);
+      final response = await _request(uri).timeout(_requestTimeout);
+      final code = response.statusCode;
+      final restrictedRedirect =
+          code >= 300 &&
+          code < 400 &&
+          response.location != null &&
+          _restrictedRedirectPattern.hasMatch(response.location!);
       final status = switch (code) {
+        _ when restrictedRedirect => ServiceReachability.restricted,
         >= 200 && < 400 => ServiceReachability.reachable,
         401 || 403 || 429 || 451 => ServiceReachability.restricted,
         _ => ServiceReachability.unavailable,
@@ -171,15 +186,17 @@ class NetworkProbe {
     }
   }
 
-  Future<int> _request(Uri url) async {
+  Future<({int statusCode, String? location})> _request(Uri url) async {
     final request = await _client.getUrl(url);
     request.followRedirects = false;
     request.persistentConnection = false;
+    request.headers.set(HttpHeaders.acceptLanguageHeader, 'en-US,en;q=0.9');
     // Measure response headers. Circuit checks do not need the service page.
     final response = await request.close();
+    final location = response.headers.value(HttpHeaders.locationHeader);
     final subscription = response.listen((_) {});
     await subscription.cancel();
-    return response.statusCode;
+    return (statusCode: response.statusCode, location: location);
   }
 
   Future<LinkQuality> _quality() async {

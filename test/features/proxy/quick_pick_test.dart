@@ -183,4 +183,12 @@ void main() {
       }
     });
   }
+
+  test('bestQuickPick falls back to download and latency when no node completes upload', () {
+    final winner = bestQuickPick(const [
+      (tag: 'a', name: 'A', delay: 40, download: 200, upload: 0),
+      (tag: 'b', name: 'B', delay: 250, download: 220, upload: 0),
+    ], 'b');
+    expect(winner?.tag, 'a');
+  });
 }

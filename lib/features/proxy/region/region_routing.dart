@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:hiddify/core/preferences/preferences_provider.dart';
+import 'package:hiddify/core/widget/ambient_motion.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
@@ -24,6 +25,7 @@ typedef RegionRoutingState = ({
 });
 
 const regionRetestInterval = Duration(minutes: 1);
+const regionBackgroundRetestInterval = Duration(minutes: 5);
 const _retryInterval = Duration(seconds: 15);
 
 RegionRoutingState _blank(List<String> regions) => (
@@ -52,6 +54,7 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
   StreamIterator<List<OutboundGroup>>? _events;
   Timer? _timer;
   Future<void>? _round;
+  DateTime? _lastFinishedAt;
   bool _selectionPaused = false;
   final _failover = RegionFailover();
 
@@ -75,6 +78,15 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
 
   String _key(String profileId) => 'relaydeck_region_$profileId';
 
+  void _onVisibilityChanged() {
+    if (!appSeen.value || _selectionPaused || state.regions.isEmpty || state.testing) return;
+    if (!_isReady(ref.read(connectionNotifierProvider).valueOrNull)) return;
+    final last = _lastFinishedAt;
+    if (last != null && DateTime.now().difference(last) >= regionRetestInterval) {
+      _schedule(Duration.zero);
+    }
+  }
+
   @override
   RegionRoutingState build() {
     final profile = ref.watch(
@@ -88,7 +100,11 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
       }),
     );
     _cancelPending();
-    ref.onDispose(_cancelPending);
+    appSeen.addListener(_onVisibilityChanged);
+    ref.onDispose(() {
+      appSeen.removeListener(_onVisibilityChanged);
+      _cancelPending();
+    });
     final prefs = ref.watch(sharedPreferencesProvider).valueOrNull;
     final regions = List<String>.unmodifiable(
       profile.manual || (profile.countries ?? '').isEmpty ? const <String>[] : profile.countries!.split(','),
@@ -156,12 +172,14 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
     } finally {
       if (identical(_round, nextRound)) _round = null;
     }
+    _lastFinishedAt = DateTime.now();
     // A connection status event may have queued a faster follow-up meanwhile.
     if (revision == _revision && _timer == null && _round == null) {
+      final normalInterval = appSeen.value ? regionRetestInterval : regionBackgroundRetestInterval;
       _schedule(
         _failover.confirming || state.failed || state.matched == 0 && state.skipped > 0
             ? _retryInterval
-            : regionRetestInterval,
+            : normalInterval,
       );
     }
   }
@@ -188,6 +206,9 @@ class RegionRouting extends Notifier<RegionRoutingState> with AppLogger {
   }
 
   Future<bool> choose(String id, String region) => ref.read(keepTopNotifierProvider.notifier).setRegions(id, [region]);
+
+  Future<bool> chooseMany(String id, List<String> regions) =>
+      ref.read(keepTopNotifierProvider.notifier).setRegions(id, regions);
 
   Future<bool> clear(String id) => ref.read(keepTopNotifierProvider.notifier).setRegions(id, const []);
 

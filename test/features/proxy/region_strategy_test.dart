@@ -43,4 +43,14 @@ void main() {
       isEmpty,
     );
   });
+
+  test('recognizes lowercase regional prefixes and city aliases without false positives', () {
+    expect(regionOfTag('hk01-bgp'), 'HK');
+    expect(regionOfTag('jp_tokyo_02'), 'JP');
+    expect(regionOfTag('sg-03'), 'SG');
+    expect(regionOfTag('us01-west'), 'US');
+    expect(regionOfTag('圣何塞 01'), 'US');
+    expect(regionOfTag('tr-istanbul'), 'TR');
+    expect(regionOfTag('server in cloud'), isNull);
+  });
 }

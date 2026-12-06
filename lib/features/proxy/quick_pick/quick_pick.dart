@@ -18,18 +18,25 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 const quickPickLimit = 5;
 const quickPickBytes = 1 << 20;
-const _pingLimit = 24;
+const _pingLimit = 32;
 
 typedef QuickPickResult = ({String tag, String name, int delay, int download, int upload});
 
-// Equal weight for proportional changes in each metric. An arithmetic sum
-// mixes different units and can let a single high throughput hide poor ping.
-double _score(QuickPickResult result) => math.log(result.download) + math.log(result.upload) - math.log(result.delay);
+// Balanced log-space score prioritizing low latency and download speed while still
+// rewarding solid upload throughput without letting upload alone outweigh poor ping.
+double _score(QuickPickResult result) =>
+    math.log(result.download) +
+    (result.upload > 0 ? 0.5 * math.log(result.upload) : 0) -
+    1.2 * math.log(result.delay);
 
 QuickPickResult? bestQuickPick(Iterable<QuickPickResult> results, String current) {
-  final ranked = results
+  final complete = results
       .where((result) => ConnectionConst.isValidDelay(result.delay) && result.download > 0 && result.upload > 0)
       .toList();
+  // Fall back to nodes with valid latency and download if no candidate completed upload.
+  final ranked = complete.isNotEmpty
+      ? complete
+      : results.where((result) => ConnectionConst.isValidDelay(result.delay) && result.download > 0).toList();
   ranked.sort((a, b) {
     if (a.tag == b.tag) return 0;
     final difference = _score(b) - _score(a);
@@ -86,7 +93,7 @@ class QuickPick extends Notifier<QuickPickState> with AppLogger {
       (_, _) => interrupt(),
     );
     ref.listen(ConfigOptions.routingMode, (_, _) => interrupt());
-    ref.listen(ConfigOptions.leakProtection, (_, _) => interrupt());
+    ref.listen(ConfigOptions.effectiveLeakProtection, (_, _) => interrupt());
     ref.listen(connectionNotifierProvider.select((value) => value.valueOrNull), (_, next) {
       if (next is Disconnecting || next is HotReloading || next is Disconnected) interrupt();
     });
@@ -97,10 +104,17 @@ class QuickPick extends Notifier<QuickPickState> with AppLogger {
     return _progress(QuickPickStage.idle);
   }
 
+  void cancel() {
+    if (!_running) return;
+    _invalidated = true;
+    _benchmark?.cancel();
+    state = _progress(QuickPickStage.interrupted);
+  }
+
   Future<void> run() async {
     final profile = ref.read(activeProfileProvider).valueOrNull;
     final status = ref.read(connectionNotifierProvider).valueOrNull;
-    final mode = ref.read(ConfigOptions.routingMode).withProtection(ref.read(ConfigOptions.leakProtection));
+    final mode = ref.read(ConfigOptions.routingMode).withProtection(ref.read(ConfigOptions.effectiveLeakProtection));
     if (_running || profile == null || status == null || status.isSwitching || mode == RoutingMode.direct) return;
     _running = true;
     _invalidated = false;
@@ -204,6 +218,58 @@ class _Benchmark {
 
   static DateTime? _testedAt(OutboundInfo item) => item.hasUrlTestTime() ? item.urlTestTime.toDateTime() : null;
 
+  List<OutboundInfo> _pickPingPool(List<OutboundInfo> eligible, String selectedTag) {
+    if (eligible.length <= _pingLimit) return eligible;
+    final picked = <OutboundInfo>[];
+    final seen = <String>{};
+    void addItem(OutboundInfo item) {
+      if (picked.length < _pingLimit && seen.add(item.tag)) picked.add(item);
+    }
+
+    final current = eligible.where((item) => item.tag == selectedTag).firstOrNull;
+    if (current != null) addItem(current);
+
+    final known = eligible.where((item) => ConnectionConst.isValidDelay(item.sortDelay) && !seen.contains(item.tag)).toList()
+      ..sort((a, b) {
+        final delay = a.sortDelay.compareTo(b.sortDelay);
+        return delay == 0 ? a.tag.compareTo(b.tag) : delay;
+      });
+    final unknown = eligible.where((item) => !ConnectionConst.isValidDelay(item.sortDelay) && !seen.contains(item.tag)).toList();
+
+    // Reserve part of the pool for round-robin regional coverage of untested nodes.
+    final knownBudget = unknown.isEmpty ? _pingLimit : (_pingLimit * 2) ~/ 3;
+    for (final item in known.take(knownBudget)) {
+      addItem(item);
+    }
+
+    if (picked.length < _pingLimit && unknown.isNotEmpty) {
+      final byRegion = <String, List<OutboundInfo>>{};
+      for (final item in unknown) {
+        final key = regionOfOutbound(item) ?? '';
+        (byRegion[key] ??= []).add(item);
+      }
+      final buckets = byRegion.values.toList();
+      var round = 0;
+      while (picked.length < _pingLimit) {
+        var added = false;
+        for (final bucket in buckets) {
+          if (round < bucket.length) {
+            addItem(bucket[round]);
+            added = true;
+            if (picked.length >= _pingLimit) break;
+          }
+        }
+        if (!added) break;
+        round++;
+      }
+    }
+
+    for (final item in known) {
+      addItem(item);
+    }
+    return picked;
+  }
+
   Future<QuickPickResult?> run() async {
     _progressChanged(_progress(QuickPickStage.latency));
     final snapshot = await _waitForPrimary();
@@ -222,7 +288,8 @@ class _Benchmark {
       final delay = knownDelay(a).compareTo(knownDelay(b));
       return delay == 0 ? a.tag.compareTo(b.tag) : delay;
     });
-    final baseline = {for (final item in eligible.take(_pingLimit)) item.tag: _testedAt(item)};
+    final pool = _pickPingPool(eligible, snapshot.selected);
+    final baseline = {for (final item in pool) item.tag: _testedAt(item)};
     if (baseline.isEmpty) return null;
 
     final ping = await _repository.urlTestProxies(baseline.keys.toList()).run().timeout(const Duration(seconds: 8));
@@ -259,15 +326,13 @@ class _Benchmark {
       if (download <= 0) continue;
       _progressChanged(_progress(QuickPickStage.upload, index: index + 1, count: candidates.length));
       final upload = await _measure(snapshot, item.tag, download: false);
-      if (upload > 0) {
-        results.add((
-          tag: item.tag,
-          name: item.tagDisplay.isEmpty ? item.tag : item.tagDisplay,
-          delay: item.urlTestDelay,
-          download: download,
-          upload: upload,
-        ));
-      }
+      results.add((
+        tag: item.tag,
+        name: item.tagDisplay.isEmpty ? item.tag : item.tagDisplay,
+        delay: item.urlTestDelay,
+        download: download,
+        upload: upload > 0 ? upload : 0,
+      ));
     }
     final winner = bestQuickPick(results, snapshot.selected);
     if (winner == null) return null;
@@ -294,8 +359,13 @@ class _Benchmark {
     if (node == null || node.resting || node.downloadTesting || node.uploadTesting) return 0;
     final old = stats(node);
     final request = download ? _repository.downloadTest : _repository.uploadTest;
-    final result = await request(tag, quickPickBytes).run().timeout(const Duration(seconds: 8));
-    result.fold((failure) => throw failure, (_) {});
+    try {
+      final result = await request(tag, quickPickBytes).run().timeout(const Duration(seconds: 8));
+      if (result.isLeft()) return 0;
+    } on TimeoutException {
+      _ensureCurrent();
+      return 0;
+    }
     var observedStart = false;
     final time = Stopwatch()..start();
     while (await _next(const Duration(seconds: 42) - time.elapsed)) {
@@ -308,6 +378,8 @@ class _Benchmark {
         return next.speed;
       }
     }
-    throw TimeoutException('The core did not deliver a fresh throughput result');
+    // Skip a single timed-out candidate instead of discarding the rest of the benchmark.
+    _ensureCurrent();
+    return 0;
   }
 }

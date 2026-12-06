@@ -24,7 +24,9 @@ enum RoutingMode {
     // the core's default outbound is already the current proxy selector.
     final rules = RouteRule(rules: savedRules.rules.where((rule) => rule.outbound == Outbound.block));
     if (this == direct) {
-      final order = rules.rules.fold<int>(0, (last, rule) => rule.listOrder > last ? rule.listOrder : last);
+      final baseOrder = rules.rules.isEmpty
+          ? 0
+          : rules.rules.fold<int>(0, (last, rule) => rule.listOrder > last ? rule.listOrder : last) + 1;
       rules.rules.addAll([
         // A name-only rule is also compiled into a direct DNS rule by the core.
         Rule(
@@ -32,14 +34,14 @@ enum RoutingMode {
           enabled: true,
           outbound: Outbound.direct,
           domainRegexes: ['.+'],
-          listOrder: order,
+          listOrder: baseOrder,
         ),
         Rule(
           name: 'relaydeck:direct-ip',
           enabled: true,
           outbound: Outbound.direct,
           ipCidrs: ['0.0.0.0/0', '::/0'],
-          listOrder: order,
+          listOrder: baseOrder + 1,
         ),
       ]);
     }

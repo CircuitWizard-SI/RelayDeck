@@ -24,6 +24,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 abstract class ConfigOptions {
   static final leakProtection = PreferencesNotifier.create<bool, bool>(leakProtectionKey, false);
+  static final leakProtectionBypassLan = PreferencesNotifier.create<bool, bool>(leakProtectionBypassLanKey, false);
+  static final effectiveLeakProtection = Provider<bool>(
+    (ref) => ref.watch(leakProtection) && ref.watch(serviceMode) == ServiceMode.tun,
+  );
   static final routingMode = PreferencesNotifier.create<RoutingMode, String>(
     routingModeKey,
     RoutingMode.rule,
@@ -713,7 +717,10 @@ abstract class ConfigOptions {
       ),
       routeRule: RouteRule(rules: ref.watch(rulesNotifierProvider)).toProto3Json()! as Map<String, dynamic>,
     );
-    return ref.watch(leakProtection) && leakProtectionAvailable(options) ? protectVpnOptions(options) : options;
+    final bypassLan = ref.watch(leakProtectionBypassLan);
+    return ref.watch(leakProtection) && leakProtectionAvailable(options)
+        ? protectVpnOptions(options, bypassLan: bypassLan)
+        : options;
   });
 }
 
@@ -740,9 +747,10 @@ class ConfigOptionRepository with ExceptionHandler, InfraLogger {
           final own = options.toJson();
           final merged = ProfileParser.applyProfileOverride(options.toJson(), profileOverride);
           final protectionEnabled = preferences.getBool(leakProtectionKey) == true;
-          final protected = protectionEnabled && leakProtectionAvailable(options);
+          final bypassLan = preferences.getBool(leakProtectionBypassLanKey) == true;
+          var effectiveProtected = protectionEnabled && leakProtectionAvailable(options);
           final effective = keepOwnDnsBehindExtraSecurity(own, merged);
-          if (protected) {
+          if (effectiveProtected) {
             // Profile overrides cannot weaken the active VPN protection.
             for (final key in [
               'enable-tun',
@@ -759,10 +767,11 @@ class ConfigOptionRepository with ExceptionHandler, InfraLogger {
           var mergedOptions = SingboxConfigOption.fromJson(effective);
           // A profile can supply its own service options. Apply protection if
           // its override enables VPN, too, before choosing the routing mode.
-          if (!protected && protectionEnabled && leakProtectionAvailable(mergedOptions)) {
-            mergedOptions = protectVpnOptions(mergedOptions);
+          if (!effectiveProtected && protectionEnabled && leakProtectionAvailable(mergedOptions)) {
+            mergedOptions = protectVpnOptions(mergedOptions, bypassLan: bypassLan);
+            effectiveProtected = true;
           }
-          return _getRoutingMode().withProtection(protectionEnabled).apply(mergedOptions);
+          return _getRoutingMode().withProtection(effectiveProtected).apply(mergedOptions);
         }, ConfigOptionFailure.unexpected),
       );
 
