@@ -16,9 +16,18 @@ import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-const quickPickLimit = 5;
-const quickPickBytes = 1 << 20;
-const _pingLimit = 32;
+const quickPickLimit = 3;
+const quickPickDownloadBytes = 512 << 10;
+const quickPickUploadBytes = 256 << 10;
+const quickPickBytes = quickPickDownloadBytes;
+const _pingLimit = 24;
+const _latencyEarlyStop = Duration(milliseconds: 1200);
+const _latencyMinAnswerStop = Duration(milliseconds: 4500);
+const _latencyTimeout = Duration(seconds: 8);
+const _downloadBatchTimeout = Duration(seconds: 8);
+const _downloadFastFinish = Duration(milliseconds: 4500);
+const _uploadBatchTimeout = Duration(seconds: 7);
+const _uploadFastFinish = Duration(milliseconds: 4000);
 
 typedef QuickPickResult = ({String tag, String name, int delay, int download, int upload});
 
@@ -292,13 +301,13 @@ class _Benchmark {
     final baseline = {for (final item in pool) item.tag: _testedAt(item)};
     if (baseline.isEmpty) return null;
 
-    final ping = await _repository.urlTestProxies(baseline.keys.toList()).run().timeout(const Duration(seconds: 8));
+    final ping = await _repository.urlTestProxies(baseline.keys.toList()).run().timeout(const Duration(seconds: 6));
     ping.fold((failure) => throw failure, (_) {});
     final fresh = <String, OutboundInfo>{};
     final time = Stopwatch()..start();
-    // If a long queue has not finished, start bandwidth tests once five nodes
-    // have freshly answered and the latency phase has had time to sample.
-    while (await _next(const Duration(seconds: 30) - time.elapsed)) {
+    // Stop latency sampling promptly once enough low-latency nodes have answered,
+    // without waiting on dead or slow tail nodes in a large pool.
+    while (await _next(_latencyTimeout - time.elapsed)) {
       for (final item in _currentGroup(snapshot).items) {
         if (!baseline.containsKey(item.tag)) continue;
         final timestamp = _testedAt(item);
@@ -306,7 +315,9 @@ class _Benchmark {
         if (timestamp != null && (previous == null || timestamp.isAfter(previous))) fresh[item.tag] = item;
       }
       final answered = fresh.values.where(_validPing).length;
-      if (fresh.length == baseline.length || answered >= quickPickLimit && time.elapsed >= const Duration(seconds: 5)) {
+      if (fresh.length == baseline.length ||
+          (answered >= quickPickLimit && time.elapsed >= _latencyEarlyStop) ||
+          (answered >= 1 && time.elapsed >= _latencyMinAnswerStop)) {
         break;
       }
     }
@@ -319,21 +330,46 @@ class _Benchmark {
     if (fastest.skip(quickPickLimit).where((item) => item.tag == snapshot.selected).firstOrNull case final current?) {
       candidates[candidates.length - 1] = current;
     }
-    final results = <QuickPickResult>[];
-    for (final (index, item) in candidates.indexed) {
-      _progressChanged(_progress(QuickPickStage.download, index: index + 1, count: candidates.length));
-      final download = await _measure(snapshot, item.tag, download: true);
-      if (download <= 0) continue;
-      _progressChanged(_progress(QuickPickStage.upload, index: index + 1, count: candidates.length));
-      final upload = await _measure(snapshot, item.tag, download: false);
-      results.add((
-        tag: item.tag,
-        name: item.tagDisplay.isEmpty ? item.tag : item.tagDisplay,
-        delay: item.urlTestDelay,
-        download: download,
-        upload: upload > 0 ? upload : 0,
-      ));
-    }
+    if (candidates.isEmpty) return null;
+
+    // Run download probes in parallel (hiddify-core supports speedTestParallel = 3).
+    final downloads = await _measureBatch(
+      snapshot,
+      candidates.map((item) => item.tag).toList(),
+      download: true,
+      bytes: quickPickDownloadBytes,
+      timeout: _downloadBatchTimeout,
+      fastFinishAfter: _downloadFastFinish,
+    );
+    final downloadPassed = [
+      for (final item in candidates)
+        if ((downloads[item.tag] ?? 0) > 0) item,
+    ];
+    if (downloadPassed.isEmpty) return null;
+
+    // Skip upload probing when only one candidate passed download; otherwise probe
+    // all passing candidates concurrently with a lighter 256 KiB payload.
+    final uploads = downloadPassed.length > 1
+        ? await _measureBatch(
+            snapshot,
+            downloadPassed.map((item) => item.tag).toList(),
+            download: false,
+            bytes: quickPickUploadBytes,
+            timeout: _uploadBatchTimeout,
+            fastFinishAfter: _uploadFastFinish,
+          )
+        : const <String, int>{};
+
+    final results = [
+      for (final item in downloadPassed)
+        (
+          tag: item.tag,
+          name: item.tagDisplay.isEmpty ? item.tag : item.tagDisplay,
+          delay: item.urlTestDelay,
+          download: downloads[item.tag]!,
+          upload: (uploads[item.tag] ?? 0) > 0 ? uploads[item.tag]! : 0,
+        ),
+    ];
     final winner = bestQuickPick(results, snapshot.selected);
     if (winner == null) return null;
     _currentGroup(snapshot);
@@ -349,37 +385,84 @@ class _Benchmark {
   static bool _validPing(OutboundInfo item) =>
       !item.resting && item.status != Status.FAILED && ConnectionConst.isValidDelay(item.urlTestDelay);
 
-  Future<int> _measure(OutboundGroup snapshot, String tag, {required bool download}) async {
+  Future<Map<String, int>> _measureBatch(
+    OutboundGroup snapshot,
+    List<String> tags, {
+    required bool download,
+    required int bytes,
+    required Duration timeout,
+    required Duration fastFinishAfter,
+  }) async {
     _ensureCurrent();
-    OutboundInfo? current() => _currentGroup(snapshot).items.where((item) => item.tag == tag).firstOrNull;
+    final stage = download ? QuickPickStage.download : QuickPickStage.upload;
     ({bool testing, bool cached, int speed}) stats(OutboundInfo node) => download
         ? (testing: node.downloadTesting, cached: node.downloadSpeedCached, speed: node.downloadSpeed.toInt())
         : (testing: node.uploadTesting, cached: node.uploadSpeedCached, speed: node.uploadSpeed.toInt());
-    final node = current();
-    if (node == null || node.resting || node.downloadTesting || node.uploadTesting) return 0;
-    final old = stats(node);
-    final request = download ? _repository.downloadTest : _repository.uploadTest;
-    try {
-      final result = await request(tag, quickPickBytes).run().timeout(const Duration(seconds: 8));
-      if (result.isLeft()) return 0;
-    } on TimeoutException {
-      _ensureCurrent();
-      return 0;
+
+    final currentItems = {for (final item in _currentGroup(snapshot).items) item.tag: item};
+    final oldStats = <String, ({bool testing, bool cached, int speed})>{};
+    final eligible = <String>[];
+    for (final tag in tags) {
+      final node = currentItems[tag];
+      if (node == null || node.resting || node.downloadTesting || node.uploadTesting) continue;
+      oldStats[tag] = stats(node);
+      eligible.add(tag);
     }
-    var observedStart = false;
-    final time = Stopwatch()..start();
-    while (await _next(const Duration(seconds: 42) - time.elapsed)) {
-      final measured = current();
-      if (measured == null || measured.resting) return 0;
-      final next = stats(measured);
-      if (next.testing) {
-        observedStart = true;
-      } else if (!next.cached && next.speed != 0 && (observedStart || next != old)) {
-        return next.speed;
+    if (eligible.isEmpty) return const {};
+
+    final total = eligible.length;
+    _progressChanged(_progress(stage, index: 1, count: total));
+
+    final request = download ? _repository.downloadTest : _repository.uploadTest;
+    final launchResults = await Future.wait([
+      for (final tag in eligible)
+        request(tag, bytes)
+            .run()
+            .timeout(const Duration(seconds: 6))
+            .then((result) => (tag: tag, ok: result.isRight()))
+            .catchError((Object _) => (tag: tag, ok: false)),
+    ]);
+    _ensureCurrent();
+
+    final pending = {for (final entry in launchResults) if (entry.ok) entry.tag};
+    if (pending.isEmpty) return const {};
+
+    final observedStart = <String>{};
+    final results = <String, int>{};
+
+    void collect(OutboundGroup group) {
+      final byTag = {for (final item in group.items) item.tag: item};
+      for (final tag in pending.toList()) {
+        final measured = byTag[tag];
+        if (measured == null || measured.resting) {
+          pending.remove(tag);
+          results[tag] = 0;
+          continue;
+        }
+        final next = stats(measured);
+        if (next.testing) {
+          observedStart.add(tag);
+        } else if (!next.cached && next.speed != 0 && (observedStart.contains(tag) || next != oldStats[tag])) {
+          pending.remove(tag);
+          results[tag] = next.speed;
+        }
+      }
+      if (results.isNotEmpty) {
+        final done = results.length.clamp(1, total);
+        _progressChanged(_progress(stage, index: done, count: total));
       }
     }
-    // Skip a single timed-out candidate instead of discarding the rest of the benchmark.
+
+    collect(_currentGroup(snapshot));
+    final time = Stopwatch()..start();
+    while (pending.isNotEmpty && await _next(timeout - time.elapsed)) {
+      collect(_currentGroup(snapshot));
+      final validCount = results.values.where((speed) => speed > 0).length;
+      if (pending.isEmpty || (validCount >= 2 && time.elapsed >= fastFinishAfter)) {
+        break;
+      }
+    }
     _ensureCurrent();
-    return 0;
+    return results;
   }
 }

@@ -105,7 +105,7 @@ class _Repository extends Fake implements ProxyRepository {
   });
 
   TaskEither<ProxyFailure, Unit> measure(String tag, int bytes, bool download) => TaskEither(() async {
-    expectSync(bytes, 1 << 20);
+    expectSync(bytes, download ? quickPickDownloadBytes : quickPickUploadBytes);
     expectSync(tag, startsWith('JP '));
     expectSync(switches, isEmpty);
     calls.add((tag, download));
@@ -168,14 +168,17 @@ void main() {
         expect(connection.connects, interrupted ? 0 : 1);
         expect(repository.switches, interrupted ? isEmpty : ['JP balanced']);
         if (!interrupted) {
-          expect(repository.calls, [
+          // Download probes fire in parallel as one batch, followed by the upload batch.
+          expect(repository.calls.take(3), unorderedEquals([
             ('JP broken', true),
-            ('JP broken', false),
             ('JP lowest', true),
-            ('JP lowest', false),
             ('JP balanced', true),
+          ]));
+          expect(repository.calls.skip(3), unorderedEquals([
+            ('JP broken', false),
+            ('JP lowest', false),
             ('JP balanced', false),
-          ]);
+          ]));
           expect(container.read(quickPickProvider).result?.download, 300);
         }
       } finally {
@@ -184,11 +187,59 @@ void main() {
     });
   }
 
+  testWidgets('skips upload probing when only one candidate completes download', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final connection = _Connection(false);
+    final core = _Core();
+    final repository = _SingleDownloadRepository(core);
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWith((_) => SharedPreferences.getInstance()),
+        activeProfileProvider.overrideWith(_Profile.new),
+        connectionNotifierProvider.overrideWith(() => connection),
+        hiddifyCoreServiceProvider.overrideWith((_) => core),
+        proxyRepositoryProvider.overrideWith((_) => repository),
+      ],
+    );
+    addTearDown(() async {
+      await connection.states.close();
+      await core.updates.close();
+    });
+    try {
+      await container.read(sharedPreferencesProvider.future);
+      container.listen(quickPickProvider, (_, _) {});
+      await tester.pump();
+      final future = container.read(quickPickProvider.notifier).run();
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 5));
+      }
+      await future;
+      expect(container.read(quickPickProvider).stage, QuickPickStage.done);
+      expect(repository.switches, ['JP balanced']);
+      expect(repository.calls.where((entry) => !entry.$2), isEmpty);
+    } finally {
+      container.dispose();
+    }
+  });
+
   test('bestQuickPick falls back to download and latency when no node completes upload', () {
     final winner = bestQuickPick(const [
       (tag: 'a', name: 'A', delay: 40, download: 200, upload: 0),
       (tag: 'b', name: 'B', delay: 250, download: 220, upload: 0),
     ], 'b');
     expect(winner?.tag, 'a');
+  });
+}
+
+class _SingleDownloadRepository extends _Repository {
+  _SingleDownloadRepository(super.core);
+
+  @override
+  TaskEither<ProxyFailure, Unit> measure(String tag, int bytes, bool download) => TaskEither(() async {
+    expectSync(bytes, download ? quickPickDownloadBytes : quickPickUploadBytes);
+    calls.add((tag, download));
+    core.results[(tag, download)] = tag == 'JP balanced' ? 400 : -1;
+    core.updates.add(core.groups);
+    return right(unit);
   });
 }
