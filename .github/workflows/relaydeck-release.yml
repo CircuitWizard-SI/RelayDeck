@@ -2,6 +2,17 @@ name: RelayDeck builds
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_tag:
+        description: 'Optional GitHub Release tag (e.g. v0.4.0) to publish assets'
+        required: false
+        default: ''
+        type: string
+      source_run_id:
+        description: 'Optional completed run ID to publish without rebuilding'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -14,6 +25,7 @@ env:
 jobs:
   android:
     name: Android APKs
+    if: ${{ inputs.source_run_id == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -82,6 +94,7 @@ jobs:
 
   windows:
     name: Windows x64 installer
+    if: ${{ inputs.source_run_id == '' }}
     # flutter_inappwebview_windows 0.6.0 uses the legacy MSVC coroutine headers.
     runs-on: windows-2022
     timeout-minutes: 40
@@ -136,3 +149,54 @@ jobs:
           name: relaydeck-windows
           path: out/RelayDeck-Windows-Setup-x64.exe
           if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [android, windows]
+    if: ${{ always() && inputs.publish_tag != '' && (inputs.source_run_id != '' || (needs.android.result == 'success' && needs.windows.result == 'success')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.source_run_id == '' }}
+        with:
+          path: release-dl
+      - name: Download artifacts from source run
+        if: ${{ inputs.source_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p release-dl
+          gh run download "${{ inputs.source_run_id }}" --repo "${{ github.repository }}" --dir release-dl
+      - name: Publish release with checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.publish_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-upload
+          find release-dl -type f \( -name '*.apk' -o -name '*.exe' \) -exec cp {} release-upload/ \;
+          (cd release-upload && sha256sum RelayDeck-Android-arm64.apk RelayDeck-Android-arm7.apk RelayDeck-Android-x86_64.apk RelayDeck-Windows-Setup-x64.exe > SHA256SUMS.txt)
+          TITLE="RelayDeck ${TAG#v}"
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "${{ github.repository }}" --clobber \
+              release-upload/RelayDeck-Android-arm64.apk \
+              release-upload/RelayDeck-Android-arm7.apk \
+              release-upload/RelayDeck-Android-x86_64.apk \
+              release-upload/RelayDeck-Windows-Setup-x64.exe \
+              release-upload/SHA256SUMS.txt
+          else
+            gh release create "$TAG" --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
+              --title "$TITLE" \
+              --notes-file RELEASE_NOTES.md \
+              --latest \
+              release-upload/RelayDeck-Android-arm64.apk \
+              release-upload/RelayDeck-Android-arm7.apk \
+              release-upload/RelayDeck-Android-x86_64.apk \
+              release-upload/RelayDeck-Windows-Setup-x64.exe \
+              release-upload/SHA256SUMS.txt
+          fi
