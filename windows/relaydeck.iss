@@ -1,7 +1,7 @@
 [Setup]
 AppId={{3DF1243D-B4AF-499D-A0AF-C8A82EFA6F59}
 AppName=RelayDeck
-AppVersion=0.3.2
+AppVersion=0.4.0
 AppPublisher=CircuitWizard-SI
 AppPublisherURL=https://github.com/CircuitWizard-SI/RelayDeck
 ArchitecturesAllowed=x64compatible
