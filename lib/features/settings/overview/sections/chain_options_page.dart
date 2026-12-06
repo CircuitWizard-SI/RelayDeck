@@ -19,120 +19,154 @@ class ChainOptionsPage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final profiles = ref.watch(profilesNotifierProvider).value ?? [];
+    final chainStatus = ref.watch(ConfigOptions.chainStatus);
+    final active = chainStatus.isExtraSecurity() || chainStatus.isUnblocker();
+    final statusColor = chainStatus.isExtraSecurity()
+        ? relayEmerald
+        : chainStatus.isUnblocker()
+        ? relayCyan
+        : theme.colorScheme.onSurfaceVariant;
+    final statusLabel = chainStatus.isExtraSecurity()
+        ? (zh ? '双重加密链' : 'Extra security')
+        : chainStatus.isUnblocker()
+        ? (zh ? '前置解锁链' : 'Unblocker')
+        : (zh ? '单跳直连' : 'Off');
+
     return Scaffold(
       appBar: AppBar(title: Text(t.pages.settings.chain.title)),
       body: RelayStage(
-        maxWidth: 800,
+        maxWidth: 820,
         child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
           children: [
-            const ChainTimeline(level: ChainTimelineLevel.app),
-            ChainTimeline(
-              level: ChainTimelineLevel.extraSecurity,
-              childeren: ref.watch(ConfigOptions.chainStatus).isExtraSecurity()
-                  ? switch (ref.watch(ConfigOptions.extraSecurityMode)) {
-                      ChainMode.psiphon => [
-                        ChoicePreferenceWidget(
-                          selected: ref.watch(ConfigOptions.extraSecurityPsiphonRegion),
-                          preferences: ref.watch(ConfigOptions.extraSecurityPsiphonRegion.notifier),
-                          choices: PsiphonRegion.values,
-                          title: t.pages.settings.chain.psiphon.selectServerRegion,
-                          showFlag: true,
-                          icon: Icons.place_rounded,
-                          presentChoice: (value) => value.present(t),
-                          onChanged: (val) async {
-                            await ref.read(ConfigOptions.extraSecurityPsiphonRegion.notifier).update(val);
-                          },
-                        ),
-                        ValuePreferenceWidget(
-                          value: ref.watch(ConfigOptions.extraSecurityPsiphonConduitPairingId),
-                          preferences: ref.watch(ConfigOptions.extraSecurityPsiphonConduitPairingId.notifier),
-                          title: t.pages.settings.chain.profile.conduitPairingId,
-                          icon: Icons.link_rounded,
-                          presentValue: (value) => value.isEmpty ? t.common.notSet : value,
-                        ),
-                      ],
-                      ChainMode.warp => [WarpHopOptions(ConfigOptions.extraSecurityWarp)],
-                      ChainMode.profile => [
-                        ChoicePreferenceWidget(
-                          selected: ref.watch(chainProfileNotifierProvider(ChainType.extraSecurity)).value,
-                          preferences: ref.watch(ConfigOptions.extraSecurityProfileId.notifier),
-                          choices: profiles,
-                          title: t.pages.settings.chain.profile.selectProfile,
-                          icon: Icons.view_list_rounded,
-                          presentChoice: (value) => (value as ProfileEntity?)?.name ?? '',
-                          autoUpdate: false,
-                          onChanged: (val) async {
-                            if (val is ProfileEntity) {
-                              await ref.read(ConfigOptions.extraSecurityProfileId.notifier).update(val.id);
-                            }
-                          },
-                        ),
-                      ],
-                    }
-                  : [],
+            RelayPageBanner(
+              icon: Icons.webhook_rounded,
+              title: t.pages.settings.chain.title,
+              detail: t.pages.settings.chain.subtitle,
+              accentColor: active ? statusColor : null,
+              active: active,
+              trailing: RelayStatusPill(label: statusLabel, color: statusColor, showDot: active, compact: true),
             ),
-            ChainTimeline(
-              level: ChainTimelineLevel.mainProfile,
-              childeren: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
-                  child: Text(
-                    ref.watch(activeProfileProvider).value?.name ?? t.common.notSet,
-                    style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+            const SizedBox(height: 16),
+            RelaySurface(
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+              active: active,
+              accentColor: active ? statusColor : null,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const ChainTimeline(level: ChainTimelineLevel.app),
+                  ChainTimeline(
+                    level: ChainTimelineLevel.extraSecurity,
+                    childeren: chainStatus.isExtraSecurity()
+                        ? switch (ref.watch(ConfigOptions.extraSecurityMode)) {
+                            ChainMode.psiphon => [
+                              ChoicePreferenceWidget(
+                                selected: ref.watch(ConfigOptions.extraSecurityPsiphonRegion),
+                                preferences: ref.watch(ConfigOptions.extraSecurityPsiphonRegion.notifier),
+                                choices: PsiphonRegion.values,
+                                title: t.pages.settings.chain.psiphon.selectServerRegion,
+                                showFlag: true,
+                                icon: Icons.place_rounded,
+                                presentChoice: (value) => value.present(t),
+                                onChanged: (val) async {
+                                  await ref.read(ConfigOptions.extraSecurityPsiphonRegion.notifier).update(val);
+                                },
+                              ),
+                              ValuePreferenceWidget(
+                                value: ref.watch(ConfigOptions.extraSecurityPsiphonConduitPairingId),
+                                preferences: ref.watch(ConfigOptions.extraSecurityPsiphonConduitPairingId.notifier),
+                                title: t.pages.settings.chain.profile.conduitPairingId,
+                                icon: Icons.link_rounded,
+                                presentValue: (value) => value.isEmpty ? t.common.notSet : value,
+                              ),
+                            ],
+                            ChainMode.warp => [WarpHopOptions(ConfigOptions.extraSecurityWarp)],
+                            ChainMode.profile => [
+                              ChoicePreferenceWidget(
+                                selected: ref.watch(chainProfileNotifierProvider(ChainType.extraSecurity)).value,
+                                preferences: ref.watch(ConfigOptions.extraSecurityProfileId.notifier),
+                                choices: profiles,
+                                title: t.pages.settings.chain.profile.selectProfile,
+                                icon: Icons.view_list_rounded,
+                                presentChoice: (value) => (value as ProfileEntity?)?.name ?? '',
+                                autoUpdate: false,
+                                onChanged: (val) async {
+                                  if (val is ProfileEntity) {
+                                    await ref.read(ConfigOptions.extraSecurityProfileId.notifier).update(val.id);
+                                  }
+                                },
+                              ),
+                            ],
+                          }
+                        : [],
                   ),
-                ),
-              ],
+                  ChainTimeline(
+                    level: ChainTimelineLevel.mainProfile,
+                    childeren: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
+                        child: Text(
+                          ref.watch(activeProfileProvider).value?.name ?? t.common.notSet,
+                          style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                  ChainTimeline(
+                    level: ChainTimelineLevel.unblocker,
+                    childeren: chainStatus.isUnblocker()
+                        ? switch (ref.watch(ConfigOptions.unblockerMode)) {
+                            ChainMode.psiphon => [
+                              ChoicePreferenceWidget(
+                                selected: ref.watch(ConfigOptions.unblockerPsiphonRegion),
+                                preferences: ref.watch(ConfigOptions.unblockerPsiphonRegion.notifier),
+                                choices: PsiphonRegion.values,
+                                title: t.pages.settings.chain.psiphon.selectServerRegion,
+                                showFlag: true,
+                                icon: Icons.place_rounded,
+                                presentChoice: (value) => value.present(t),
+                                onChanged: (val) async {
+                                  await ref.read(ConfigOptions.unblockerPsiphonRegion.notifier).update(val);
+                                },
+                              ),
+                              ValuePreferenceWidget(
+                                value: ref.watch(ConfigOptions.unblockerPsiphonConduitPairingId),
+                                preferences: ref.watch(ConfigOptions.unblockerPsiphonConduitPairingId.notifier),
+                                title: t.pages.settings.chain.profile.conduitPairingId,
+                                icon: Icons.link_rounded,
+                                presentValue: (value) => value.isEmpty ? t.common.notSet : value,
+                              ),
+                            ],
+                            ChainMode.warp => [WarpHopOptions(ConfigOptions.unblockerWarp)],
+                            ChainMode.profile => [
+                              ChoicePreferenceWidget(
+                                selected: ref.watch(chainProfileNotifierProvider(ChainType.unblocker)).value,
+                                preferences: ref.watch(ConfigOptions.unblockerProfileId.notifier),
+                                choices: profiles,
+                                title: t.pages.settings.chain.profile.selectProfile,
+                                icon: Icons.view_list_rounded,
+                                presentChoice: (value) => (value as ProfileEntity?)?.name ?? '',
+                                autoUpdate: false,
+                                onChanged: (val) async {
+                                  if (val is ProfileEntity) {
+                                    await ref.read(ConfigOptions.unblockerProfileId.notifier).update(val.id);
+                                  }
+                                },
+                              ),
+                            ],
+                          }
+                        : [],
+                  ),
+                  const ChainTimeline(level: ChainTimelineLevel.filtering),
+                ],
+              ),
             ),
-            ChainTimeline(
-              level: ChainTimelineLevel.unblocker,
-              childeren: ref.watch(ConfigOptions.chainStatus).isUnblocker()
-                  ? switch (ref.watch(ConfigOptions.unblockerMode)) {
-                      ChainMode.psiphon => [
-                        ChoicePreferenceWidget(
-                          selected: ref.watch(ConfigOptions.unblockerPsiphonRegion),
-                          preferences: ref.watch(ConfigOptions.unblockerPsiphonRegion.notifier),
-                          choices: PsiphonRegion.values,
-                          title: t.pages.settings.chain.psiphon.selectServerRegion,
-                          showFlag: true,
-                          icon: Icons.place_rounded,
-                          presentChoice: (value) => value.present(t),
-                          onChanged: (val) async {
-                            await ref.read(ConfigOptions.unblockerPsiphonRegion.notifier).update(val);
-                          },
-                        ),
-                        ValuePreferenceWidget(
-                          value: ref.watch(ConfigOptions.unblockerPsiphonConduitPairingId),
-                          preferences: ref.watch(ConfigOptions.unblockerPsiphonConduitPairingId.notifier),
-                          title: t.pages.settings.chain.profile.conduitPairingId,
-                          icon: Icons.link_rounded,
-                          presentValue: (value) => value.isEmpty ? t.common.notSet : value,
-                        ),
-                      ],
-                      ChainMode.warp => [WarpHopOptions(ConfigOptions.unblockerWarp)],
-                      ChainMode.profile => [
-                        ChoicePreferenceWidget(
-                          selected: ref.watch(chainProfileNotifierProvider(ChainType.unblocker)).value,
-                          preferences: ref.watch(ConfigOptions.unblockerProfileId.notifier),
-                          choices: profiles,
-                          title: t.pages.settings.chain.profile.selectProfile,
-                          icon: Icons.view_list_rounded,
-                          presentChoice: (value) => (value as ProfileEntity?)?.name ?? '',
-                          autoUpdate: false,
-                          onChanged: (val) async {
-                            if (val is ProfileEntity) {
-                              await ref.read(ConfigOptions.unblockerProfileId.notifier).update(val.id);
-                            }
-                          },
-                        ),
-                      ],
-                    }
-                  : [],
-            ),
-            const ChainTimeline(level: ChainTimelineLevel.filtering),
           ],
         ),
       ),

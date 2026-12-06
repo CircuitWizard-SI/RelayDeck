@@ -40,134 +40,164 @@ class InboundOptionsPage extends HookConsumerWidget with AppLogger {
     final redirect = PlatformUtils.isLinux || (PlatformUtils.isMacOS && Release.read() != Release.appStore);
     final direct = PlatformUtils.isDesktop;
 
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
+
     return Scaffold(
       appBar: AppBar(title: Text(text.title)),
       body: RelayStage(
-        maxWidth: 800,
+        maxWidth: 820,
         child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
           children: [
-            ChoicePreferenceWidget(
-              selected: mode,
-              preferences: ref.watch(ConfigOptions.serviceMode.notifier),
-              choices: ServiceMode.choices,
-              title: text.serviceMode,
+            RelayPageBanner(
+              icon: Icons.input_rounded,
+              title: text.title,
+              detail: zh ? '管理隧道接管模式、本机端口与局域网共享鉴权' : 'Configure tunnel mode, local ports, and LAN sharing',
+              accentColor: shared ? relayEmerald : relayCyan,
+              active: vpn || shared,
+              trailing: RelayStatusPill(
+                label: mode.present(t),
+                color: vpn ? relayCyan : Theme.of(context).colorScheme.primary,
+                showDot: vpn,
+                compact: true,
+              ),
+            ),
+            const SizedBox(height: 16),
+            RelaySettingsGroup(
+              title: zh ? '接管模式与隧道' : 'Tunnel & service mode',
               icon: Icons.tune_rounded,
-              presentChoice: (value) => value.present(t),
+              children: [
+                ChoicePreferenceWidget(
+                  selected: mode,
+                  preferences: ref.watch(ConfigOptions.serviceMode.notifier),
+                  choices: ServiceMode.choices,
+                  title: text.serviceMode,
+                  icon: Icons.tune_rounded,
+                  presentChoice: (value) => value.present(t),
+                ),
+                SwitchListTile.adaptive(
+                  title: Text(text.strictRoute),
+                  secondary: const Icon(Icons.merge_rounded),
+                  value: ref.watch(ConfigOptions.strictRoute),
+                  onChanged: ref.read(ConfigOptions.strictRoute.notifier).update,
+                ),
+                ChoicePreferenceWidget(
+                  selected: ref.watch(ConfigOptions.tunImplementation),
+                  preferences: ref.watch(ConfigOptions.tunImplementation.notifier),
+                  choices: TunImplementation.values,
+                  title: text.tunImplementation,
+                  icon: Icons.trip_origin_rounded,
+                  presentChoice: (value) => value.present(t),
+                ),
+              ],
             ),
-            SwitchListTile.adaptive(
-              title: Text(text.strictRoute),
-              secondary: const Icon(Icons.merge_rounded),
-              value: ref.watch(ConfigOptions.strictRoute),
-              onChanged: ref.read(ConfigOptions.strictRoute.notifier).update,
-            ),
-            ChoicePreferenceWidget(
-              selected: ref.watch(ConfigOptions.tunImplementation),
-              preferences: ref.watch(ConfigOptions.tunImplementation.notifier),
-              choices: TunImplementation.values,
-              title: text.tunImplementation,
-              icon: Icons.trip_origin_rounded,
-              presentChoice: (value) => value.present(t),
-            ),
-            _GroupHeader(text.localProxy),
-            ValuePreferenceWidget(
-              value: mixedPort,
-              preferences: ref.watch(ConfigOptions.mixedPort.notifier),
-              title: text.mixedPort,
+            const SizedBox(height: 16),
+            RelaySettingsGroup(
+              title: text.localProxy,
               icon: Icons.device_hub_rounded,
-              inputToValue: int.tryParse,
-              digitsOnly: true,
-              validateInput: portApartFrom(lanPort),
-              presentValue: localPort,
-              trailing: SwitchPreferenceWidget(preference: ConfigOptions.enableMixedPort),
+              accentColor: relayCyan,
+              children: [
+                ValuePreferenceWidget(
+                  value: mixedPort,
+                  preferences: ref.watch(ConfigOptions.mixedPort.notifier),
+                  title: text.mixedPort,
+                  icon: Icons.device_hub_rounded,
+                  inputToValue: int.tryParse,
+                  digitsOnly: true,
+                  validateInput: portApartFrom(lanPort),
+                  presentValue: localPort,
+                  trailing: SwitchPreferenceWidget(preference: ConfigOptions.enableMixedPort),
+                ),
+                SwitchListTile.adaptive(
+                  title: Text(text.localProxyInVpn),
+                  subtitle: Text(text.localProxyInVpnHint),
+                  secondary: const Icon(Icons.vpn_lock_rounded),
+                  value: ref.watch(ConfigOptions.localProxyInVpn),
+                  onChanged: ref.read(ConfigOptions.localProxyInVpn.notifier).update,
+                ),
+                SwitchListTile.adaptive(
+                  title: Text(text.localProxyAuth),
+                  subtitle: Text(
+                    mode == ServiceMode.systemProxy
+                        ? '${text.localProxyAuthHint}\n${text.notAsSystemProxy}'
+                        : text.localProxyAuthHint,
+                  ),
+                  secondary: const Icon(Icons.password_rounded),
+                  value: localAuth,
+                  onChanged: ref.read(ConfigOptions.localProxyAuth.notifier).update,
+                ),
+                if (localAuth) const _ProxySecretTile(),
+              ],
             ),
-            SwitchListTile.adaptive(
-              title: Text(text.localProxyInVpn),
-              subtitle: Text(text.localProxyInVpnHint),
-              secondary: const Icon(Icons.vpn_lock_rounded),
-              value: ref.watch(ConfigOptions.localProxyInVpn),
-              onChanged: ref.read(ConfigOptions.localProxyInVpn.notifier).update,
-            ),
-            SwitchListTile.adaptive(
-              title: Text(text.localProxyAuth),
-              subtitle: Text(
-                mode == ServiceMode.systemProxy
-                    ? '${text.localProxyAuthHint}\n${text.notAsSystemProxy}'
-                    : text.localProxyAuthHint,
-              ),
-              secondary: const Icon(Icons.password_rounded),
-              value: localAuth,
-              onChanged: ref.read(ConfigOptions.localProxyAuth.notifier).update,
-            ),
-            if (localAuth) const _ProxySecretTile(),
-            _GroupHeader(text.lanGroup),
-            const LanSharingPreferenceWidget(),
-            ValuePreferenceWidget(
-              value: lanPort,
-              preferences: ref.watch(ConfigOptions.lanSharingPort.notifier),
-              title: text.lanSharingPort,
+            const SizedBox(height: 16),
+            RelaySettingsGroup(
+              title: text.lanGroup,
               icon: Icons.lan_rounded,
-              inputToValue: int.tryParse,
-              digitsOnly: true,
-              validateInput: portApartFrom(mixedPort),
+              accentColor: shared ? relayEmerald : null,
+              active: shared,
+              children: [
+                const LanSharingPreferenceWidget(),
+                ValuePreferenceWidget(
+                  value: lanPort,
+                  preferences: ref.watch(ConfigOptions.lanSharingPort.notifier),
+                  title: text.lanSharingPort,
+                  icon: Icons.lan_rounded,
+                  inputToValue: int.tryParse,
+                  digitsOnly: true,
+                  validateInput: portApartFrom(mixedPort),
+                ),
+                const _ProxySecretTile(),
+              ],
             ),
-            const _ProxySecretTile(),
-            if (tproxy || redirect || direct) _GroupHeader(text.otherPorts),
-            if (tproxy)
-              ValuePreferenceWidget(
-                value: ref.watch(ConfigOptions.tproxyPort),
-                preferences: ref.watch(ConfigOptions.tproxyPort.notifier),
-                title: text.tproxyPort,
-                icon: Icons.device_hub_rounded,
-                inputToValue: int.tryParse,
-                digitsOnly: true,
-                validateInput: isPort,
-                presentValue: port,
-                trailing: SwitchPreferenceWidget(preference: ConfigOptions.enableTproxyPort),
+            if (tproxy || redirect || direct) ...[
+              const SizedBox(height: 16),
+              RelaySettingsGroup(
+                title: text.otherPorts,
+                icon: Icons.router_rounded,
+                children: [
+                  if (tproxy)
+                    ValuePreferenceWidget(
+                      value: ref.watch(ConfigOptions.tproxyPort),
+                      preferences: ref.watch(ConfigOptions.tproxyPort.notifier),
+                      title: text.tproxyPort,
+                      icon: Icons.device_hub_rounded,
+                      inputToValue: int.tryParse,
+                      digitsOnly: true,
+                      validateInput: isPort,
+                      presentValue: port,
+                      trailing: SwitchPreferenceWidget(preference: ConfigOptions.enableTproxyPort),
+                    ),
+                  if (redirect)
+                    ValuePreferenceWidget(
+                      value: ref.watch(ConfigOptions.redirectPort),
+                      preferences: ref.watch(ConfigOptions.redirectPort.notifier),
+                      title: text.redirectPort,
+                      icon: Icons.device_hub_rounded,
+                      inputToValue: int.tryParse,
+                      digitsOnly: true,
+                      validateInput: isPort,
+                      presentValue: port,
+                      trailing: SwitchPreferenceWidget(preference: ConfigOptions.enableRedirectPort),
+                    ),
+                  if (direct)
+                    ValuePreferenceWidget(
+                      value: ref.watch(ConfigOptions.directPort),
+                      preferences: ref.watch(ConfigOptions.directPort.notifier),
+                      title: text.directPort,
+                      icon: Icons.device_hub_rounded,
+                      inputToValue: int.tryParse,
+                      digitsOnly: true,
+                      validateInput: isPort,
+                      presentValue: port,
+                      trailing: SwitchPreferenceWidget(preference: ConfigOptions.enableDirectPort),
+                    ),
+                ],
               ),
-            if (redirect)
-              ValuePreferenceWidget(
-                value: ref.watch(ConfigOptions.redirectPort),
-                preferences: ref.watch(ConfigOptions.redirectPort.notifier),
-                title: text.redirectPort,
-                icon: Icons.device_hub_rounded,
-                inputToValue: int.tryParse,
-                digitsOnly: true,
-                validateInput: isPort,
-                presentValue: port,
-                trailing: SwitchPreferenceWidget(preference: ConfigOptions.enableRedirectPort),
-              ),
-            if (direct)
-              ValuePreferenceWidget(
-                value: ref.watch(ConfigOptions.directPort),
-                preferences: ref.watch(ConfigOptions.directPort.notifier),
-                title: text.directPort,
-                icon: Icons.device_hub_rounded,
-                inputToValue: int.tryParse,
-                digitsOnly: true,
-                validateInput: isPort,
-                presentValue: port,
-                trailing: SwitchPreferenceWidget(preference: ConfigOptions.enableDirectPort),
-              ),
-            const Gap(16),
+            ],
+            const Gap(8),
           ],
         ),
       ),
-    );
-  }
-}
-
-/// The title of a group of settings on the page.
-class _GroupHeader extends StatelessWidget {
-  const _GroupHeader(this.title);
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 24, 16, 4),
-      child: Text(title, style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary)),
     );
   }
 }

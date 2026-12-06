@@ -15,6 +15,7 @@ import 'package:hiddify/features/app_based_routing/model/pkg_flag.dart';
 import 'package:hiddify/features/app_based_routing/overview/app_based_routing_notifier.dart';
 import 'package:hiddify/features/app_based_routing/overview/app_list_notifier.dart';
 import 'package:hiddify/features/app_based_routing/overview/auto_selection_notifier.dart';
+import 'package:hiddify/features/home/widget/relay_surface.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/route_rules/widget/rule_tile.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
@@ -31,6 +32,7 @@ class RoutingOptionsPage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
     final rules = ref.watch(rulesNotifierProvider);
 
     useMemoized(() {
@@ -65,20 +67,61 @@ class RoutingOptionsPage extends HookConsumerWidget {
         ],
       ),
       // the built-in rules are always there, so the list is never empty
-      body: ReorderableListView.builder(
-        padding: const EdgeInsets.only(bottom: 56 + 16 + 16),
-        buildDefaultDragHandles: false,
-        header: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // native, so it applies before every rule
-            if (PlatformUtils.isAndroid) const _AppBasedRoutingSection(),
-            const _PinnedOptions(),
-          ],
+      body: RelayStage(
+        maxWidth: 860,
+        child: ReorderableListView.builder(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 92),
+          buildDefaultDragHandles: false,
+          proxyDecorator: (child, index, animation) => Material(
+            color: Colors.transparent,
+            elevation: 6,
+            borderRadius: BorderRadius.circular(18),
+            child: child,
+          ),
+          header: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              RelayPageBanner(
+                icon: Icons.route_rounded,
+                title: t.pages.settings.routing.title,
+                detail: zh ? '按顺序匹配规则，拖拽左侧手柄调整优先级' : 'Rules match top-to-bottom. Drag handles to reorder.',
+                accentColor: relayCyan,
+              ),
+              const Gap(14),
+              // native, so it applies before every rule
+              if (PlatformUtils.isAndroid) ...[
+                const _AppBasedRoutingSection(),
+                const Gap(14),
+              ],
+              const _PinnedOptions(),
+              const Gap(18),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+                child: Row(
+                  children: [
+                    Icon(Icons.format_list_bulleted_rounded, size: 15, color: Theme.of(context).colorScheme.primary),
+                    const Gap(6),
+                    Text(
+                      zh ? '分流规则 (${rules.length})' : 'Route rules (${rules.length})',
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          onReorder: ref.read(rulesNotifierProvider.notifier).reorder,
+          itemBuilder: (context, index) => Padding(
+            key: Key('$index'),
+            padding: const EdgeInsets.only(bottom: 10),
+            child: RuleTile(index: index, rule: rules[index]),
+          ),
+          itemCount: rules.length,
         ),
-        onReorder: ref.read(rulesNotifierProvider.notifier).reorder,
-        itemBuilder: (context, index) => RuleTile(key: Key('$index'), index: index, rule: rules[index]),
-        itemCount: rules.length,
       ),
       floatingActionButton: FloatingActionButton(
         tooltip: t.pages.settings.routing.routeRule.add,
@@ -190,45 +233,50 @@ class _AppBasedRoutingSection extends ConsumerWidget {
     final mode = ref.watch(Preferences.perAppProxyModeInUse);
     final region = ref.watch(ConfigOptions.region);
     final service = ref.read(appBasedRoutingProvider.notifier);
-    return AnimatedSize(
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeInOut,
-      alignment: Alignment.topCenter,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // both modes sit under the name, the other one a tap away; only the switch turns it off
-          ListTile(
-            title: Text(appBasedRouting.title),
-            subtitle: mode == null
-                ? null
-                // the pills start where the title starts, a little below it
-                : Transform.translate(
-                    offset: const Offset(0, 2),
-                    child: Wrap(
-                      spacing: 4,
-                      children: [
-                        for (final option in const [AppProxyMode.exclude, AppProxyMode.include])
-                          _ModeOption(
-                            label: option.present(t),
-                            selected: option == mode,
-                            onTap: () => service.changeMode(option),
-                          ),
-                      ],
+    return RelaySurface(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      borderRadius: 20,
+      active: mode != null,
+      accentColor: mode != null ? relayCyan : null,
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+        alignment: Alignment.topCenter,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // both modes sit under the name, the other one a tap away; only the switch turns it off
+            ListTile(
+              title: Text(appBasedRouting.title),
+              subtitle: mode == null
+                  ? null
+                  // the pills start where the title starts, a little below it
+                  : Transform.translate(
+                      offset: const Offset(0, 2),
+                      child: Wrap(
+                        spacing: 4,
+                        children: [
+                          for (final option in const [AppProxyMode.exclude, AppProxyMode.include])
+                            _ModeOption(
+                              label: option.present(t),
+                              selected: option == mode,
+                              onTap: () => service.changeMode(option),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-            onTap: mode == null ? () => service.setEnabled(true) : null,
-            trailing: Switch(value: mode != null, onChanged: service.setEnabled),
-          ),
-          if (mode != null) ...[
-            _AppListRow(mode: mode),
-            if (region != Region.other) ...[
-              const Divider(height: 1, indent: 16, endIndent: 16),
-              _AutoSelection(region: region),
+              onTap: mode == null ? () => service.setEnabled(true) : null,
+              trailing: Switch(value: mode != null, onChanged: service.setEnabled),
+            ),
+            if (mode != null) ...[
+              _AppListRow(mode: mode),
+              if (region != Region.other) ...[
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                _AutoSelection(region: region),
+              ],
             ],
           ],
-          const Divider(height: 3, thickness: 3),
-        ],
+        ),
       ),
     );
   }
@@ -493,10 +541,11 @@ class _PinnedOptions extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
     final routing = t.pages.settings.routing;
-    const divider = Divider(height: 1, indent: 16, endIndent: 16);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
+    return RelaySettingsGroup(
+      title: zh ? '全局路由策略' : 'Routing defaults',
+      icon: Icons.tune_rounded,
       children: [
         _MenuOption(
           title: routing.balancerStrategy.title,
@@ -506,7 +555,6 @@ class _PinnedOptions extends ConsumerWidget {
           onSelected: ref.read(ConfigOptions.balancerStrategy.notifier).update,
           describe: (value) => value.describe(t),
         ),
-        divider,
         _MenuOption(
           title: routing.defaultProxy.title,
           selected: ref.watch(ConfigOptions.defaultProxy),
@@ -515,13 +563,11 @@ class _PinnedOptions extends ConsumerWidget {
           onSelected: ref.read(ConfigOptions.defaultProxy.notifier).update,
           describe: (value) => value.describe(t),
         ),
-        divider,
         SwitchListTile.adaptive(
           title: Text(routing.resolveDestination),
           value: ref.watch(ConfigOptions.resolveDestination),
           onChanged: ref.read(ConfigOptions.resolveDestination.notifier).update,
         ),
-        divider,
         _MenuOption(
           title: routing.ipv6Route,
           helpTitle: routing.ipv6RouteHelpTitle,
@@ -551,7 +597,6 @@ class _PinnedOptions extends ConsumerWidget {
             return turnOn ?? false;
           },
         ),
-        const Divider(height: 3, thickness: 3),
       ],
     );
   }

@@ -3,6 +3,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/features/home/widget/relay_surface.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/route_rules/widget/setting_detail_chips.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
@@ -91,7 +92,14 @@ class RuleTile extends HookConsumerWidget {
       ],
     );
 
-    return Material(
+    final outboundColor = _outboundColor(rule.outbound, theme);
+    final chips = detailChipsValue().entries.toList();
+
+    return RelaySurface(
+      padding: EdgeInsets.zero,
+      borderRadius: 18,
+      active: rule.enabled,
+      accentColor: rule.enabled ? outboundColor : null,
       child: InkWell(
         // a built-in rule opens read-only: it can only be switched and moved
         onTap: () => context.goNamed('rule', pathParameters: {'orderId': rule.listOrder.toString()}),
@@ -106,23 +114,21 @@ class RuleTile extends HookConsumerWidget {
           children: [
             ListTile(
               // the outbound in its own colour, so direct, proxy and block tell apart at a glance
-              title: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(_outboundIcon(rule.outbound), size: 14, color: _outboundColor(rule.outbound, theme)),
-                  const SizedBox(width: 4),
-                  Text(
-                    t.pages.settings.routing.routeRule.rule.outbound[rule.outbound.name] ?? rule.outbound.name,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: _outboundColor(rule.outbound, theme),
-                      fontWeight: FontWeight.w600,
-                    ),
+              title: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: RelayStatusPill(
+                    label: t.pages.settings.routing.routeRule.rule.outbound[rule.outbound.name] ?? rule.outbound.name,
+                    color: outboundColor,
+                    icon: _outboundIcon(rule.outbound),
+                    compact: true,
                   ),
-                ],
+                ),
               ),
               subtitle: Text(
                 builtin?.present(t, region) ?? rule.name,
-                style: theme.textTheme.bodyLarge,
+                style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -143,15 +149,19 @@ class RuleTile extends HookConsumerWidget {
                     await ref.read(rulesNotifierProvider.notifier).updateEnabled(value, rule.listOrder),
               ),
             ),
-            SettingDetailChips<MapEntry>(
-              values: detailChipsValue().entries.toList(),
-              scrollController: scrollController,
-              t: mergeTranslation([
-                t.pages.settings.routing.routeRule.rule.tileTitle,
-                t.pages.settings.routing.routeRule.rule.network,
-                t.pages.settings.routing.routeRule.rule.outbound,
-              ]),
-            ),
+            if (chips.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: SettingDetailChips<MapEntry>(
+                  values: chips,
+                  scrollController: scrollController,
+                  t: mergeTranslation([
+                    t.pages.settings.routing.routeRule.rule.tileTitle,
+                    t.pages.settings.routing.routeRule.rule.network,
+                    t.pages.settings.routing.routeRule.rule.outbound,
+                  ]),
+                ),
+              ),
           ],
         ),
       ),
@@ -166,7 +176,7 @@ IconData _outboundIcon(Outbound outbound) => switch (outbound) {
 };
 
 Color _outboundColor(Outbound outbound, ThemeData theme) => switch (outbound) {
-  Outbound.block => theme.colorScheme.error,
-  Outbound.proxy => theme.colorScheme.primary,
-  _ => Colors.green.shade700,
+  Outbound.block => relayRose,
+  Outbound.proxy => relayCyan,
+  _ => relayEmerald,
 };

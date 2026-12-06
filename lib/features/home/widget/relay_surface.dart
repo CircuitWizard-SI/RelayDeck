@@ -457,6 +457,114 @@ Future<T?> showRelayModalSheet<T>({
   );
 }
 
+class RelayPageBanner extends StatelessWidget {
+  const RelayPageBanner({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.detail,
+    this.accentColor,
+    this.active = false,
+    this.trailing,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? detail;
+  final Color? accentColor;
+  final bool active;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return RelaySurface(
+      active: active,
+      accentColor: accentColor,
+      glow: active,
+      child: RelaySectionTitle(
+        icon: icon,
+        title: title,
+        detail: detail,
+        accentColor: accentColor,
+        active: active,
+        action: trailing,
+      ),
+    );
+  }
+}
+
+class RelaySettingsGroup extends StatelessWidget {
+  const RelaySettingsGroup({
+    super.key,
+    required this.children,
+    this.title,
+    this.icon,
+    this.accentColor,
+    this.active = false,
+  });
+
+  final List<Widget> children;
+  final String? title;
+  final IconData? icon;
+  final Color? accentColor;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    if (children.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final accent = accentColor ?? s.primary;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (title case final heading?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 4, 6, 8),
+            child: Row(
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, size: 15, color: accent),
+                  const SizedBox(width: 6),
+                ],
+                Text(
+                  heading,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: accent,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: .2,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        RelaySurface(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          borderRadius: 20,
+          active: active,
+          accentColor: active ? accent : null,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < children.length; i++) ...[
+                if (i > 0)
+                  Divider(
+                    height: 1,
+                    indent: 56,
+                    endIndent: 16,
+                    color: s.outlineVariant.withValues(alpha: .42),
+                  ),
+                children[i],
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class RelayScan extends StatelessWidget {
   const RelayScan({super.key, required this.active, this.accentColor});
 
