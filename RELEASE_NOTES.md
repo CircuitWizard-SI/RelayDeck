@@ -1,8 +1,8 @@
-**Android 手机通常选 [arm64 APK](https://github.com/CircuitWizard-SI/RelayDeck/releases/download/v0.4.1/RelayDeck-Android-arm64.apk)。** x86_64 模拟器和设备选 x86_64，较旧的 32 位 ARM 设备选 arm7。
+**Android 手机通常选 [arm64 APK](https://github.com/CircuitWizard-SI/RelayDeck/releases/download/v0.4.2/RelayDeck-Android-arm64.apk)。** x86_64 模拟器和设备选 x86_64，较旧的 32 位 ARM 设备选 arm7。
 
-**Windows 10/11 x64 选 [Windows 安装包](https://github.com/CircuitWizard-SI/RelayDeck/releases/download/v0.4.1/RelayDeck-Windows-Setup-x64.exe)。** 安装包未附 Windows Authenticode 签名。
+**Windows 10/11 x64 选 [Windows 安装包](https://github.com/CircuitWizard-SI/RelayDeck/releases/download/v0.4.2/RelayDeck-Windows-Setup-x64.exe)。** 安装包未附 Windows Authenticode 签名。
 
-- **修复机场订阅空测速组导入失败**：支持在核心解析前自动清理 sing-box JSON 与 Clash / Mihomo YAML 中的空 `urltest` / `url-test` / `fallback` / `load-balance` 策略组（含带 BOM 与 Base64 封装订阅），将指向空测速组的路由规则安全重定向到可用代理选择器，并在核心仍报 `missing tags` 时按组名迭代剔除或保留全部有效节点兜底导入。
-- **设置子页面 UI 全面美化**：重构「通用」「DNS」「入站」「TLS 分片」「代理链」「路由选项」以及路由规则卡片，统一接入极光玻璃顶部状态横幅、分组卡片容器与语义状态胶囊，彻底消除原生裸列表割裂感。
+- **彻底修复 XBoard / V2Board 订阅导入「删除空测速组后没有可用代理节点」**：修正订阅请求的 `User-Agent` 上报真实内置核心版本（`HiddifyNext/5.9.15` 与 `sing-box 1.13.0`），避免服务端将 RelayDeck `0.4.x` 误判为旧版客户端从而过滤掉全部 VLESS / Reality / Hysteria2 / TUIC / AnyTLS 节点；同时新增 `ClashMeta` 与 `v2rayN` 自动回退拉取机制，即使机场 `sing-box` 模板异常也能无缝导入。
+- **大幅提速「一键优选节点」**：将串行 5 节点 × 1 MiB 双向测速重构为基于核心原生并发的 Top-3 并行批量测速（下载 512 KiB / 上传 256 KiB），并收紧延迟早停与超时阈值，仅单个节点下载测通时直接跳过上传测速，整体切换速度提升约 5–8 倍。
 
 可用 SHA256SUMS.txt 核验安装包的完整性。
