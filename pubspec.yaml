@@ -128,6 +128,7 @@ dependencies:
   humanizer: ^3.0.1
   battery_plus: ^7.1.2
   flutter_inappwebview: 6.1.5
+  yaml: ^3.1.2
 
 dev_dependencies:
   flutter_test:

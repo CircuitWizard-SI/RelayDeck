@@ -73,9 +73,54 @@ class HiddifyCoreService with InfraLogger {
 
   TaskEither<String, Unit> validateConfigByPath(String path, String tempPath, bool debug) {
     return TaskEither(() async {
-      final request = ParseRequest(tempPath: tempPath, debug: debug);
       Future<Either<String, Unit>> parse() async {
-        final response = await core.fgClient.parse(request);
+        final rawFile = File(tempPath);
+        final rawContent = await rawFile.exists() ? await rawFile.readAsString() : null;
+        final rejectedTags = <String>{};
+
+        ParseResponse response;
+        if (rawContent != null) {
+          final preRepair = repairRawSubscription(rawContent);
+          if (preRepair.content == null && preRepair.failure != null) {
+            return left(preRepair.failure!.code);
+          }
+          final initial = preRepair.content;
+          response = initial != null && initial != rawContent
+              ? await core.fgClient.parse(ParseRequest(content: initial, debug: debug))
+              : await core.fgClient.parse(ParseRequest(tempPath: tempPath, debug: debug));
+        } else {
+          response = await core.fgClient.parse(ParseRequest(tempPath: tempPath, debug: debug));
+        }
+
+        // If the core still reports an empty urltest group (for instance after dropping
+        // unsupported nodes from a Clash YAML or sing-box group), iteratively remove the
+        // failing group and revalidate without discarding working proxies.
+        var attempts = 0;
+        var triedClashFallback = false;
+        while (response.responseCode != ResponseCode.OK &&
+            rawContent != null &&
+            isMissingUrlTestTagsError(response.message) &&
+            attempts < 16) {
+          attempts++;
+          final missingTag = extractMissingUrlTestTag(response.message);
+          String? nextContent;
+          if (missingTag != null && missingTag.isNotEmpty && rejectedTags.add(missingTag)) {
+            final repaired = repairRawSubscription(rawContent, extraRemovedTags: rejectedTags);
+            if (repaired.content == null && repaired.failure != null) {
+              return left(repaired.failure!.code);
+            }
+            if (repaired.content != null && repaired.content != rawContent) {
+              nextContent = repaired.content;
+            }
+          }
+          if (nextContent == null && !triedClashFallback) {
+            triedClashFallback = true;
+            nextContent = stripClashGroupsFallback(rawContent);
+          }
+          if (nextContent == null) break;
+          response = await core.fgClient.parse(ParseRequest(content: nextContent, debug: debug));
+        }
+
         if (response.responseCode != ResponseCode.OK) return left("${response.responseCode} ${response.message}");
         final repair = repairEmptySpeedTestGroups(response.content);
         final compatible = repair.content;
