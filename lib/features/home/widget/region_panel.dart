@@ -21,12 +21,30 @@ const _chineseNames = {
   'AU': '澳大利亚',
   'NL': '荷兰',
   'FR': '法国',
+  'RU': '俄罗斯',
+  'TR': '土耳其',
+  'AR': '阿根廷',
+  'BR': '巴西',
+  'CH': '瑞士',
+  'SE': '瑞典',
+  'PL': '波兰',
+  'PH': '菲律宾',
+  'AE': '阿联酋',
   'MY': '马来西亚',
   'TH': '泰国',
   'VN': '越南',
   'ID': '印度尼西亚',
   'IN': '印度',
   'CN': '中国大陆',
+  'IT': '意大利',
+  'ES': '西班牙',
+  'FI': '芬兰',
+  'NO': '挪威',
+  'IE': '爱尔兰',
+  'NZ': '新西兰',
+  'MX': '墨西哥',
+  'CL': '智利',
+  'ZA': '南非',
 };
 
 String _name(String code, bool zh) => (zh ? _chineseNames[code] : null) ?? countryNames[code] ?? code;
@@ -42,60 +60,114 @@ class RegionPanel extends ConsumerWidget {
     final zh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final active = state.regions.isNotEmpty;
-    final label = active ? state.regions.map((code) => _name(code, zh)).join(' / ') : (zh ? '选择地区' : 'Choose region');
+    final label = active ? state.regions.map((code) => _name(code, zh)).join(' / ') : (zh ? '地区偏好' : 'Region routing');
     final String detail;
     if (state.testing) {
-      detail = zh ? '正在扫描本地区节点' : 'Scanning nodes in this region';
+      detail = zh ? '正在扫描本地区节点' : 'Scanning nodes in selected regions';
     } else if (state.failed) {
       detail = zh ? '部分策略未能切换，稍后复测' : 'Some groups could not switch. Retrying soon.';
     } else if (state.matched == 0) {
       detail = zh ? '尚未找到所选地区的可用节点' : 'No working node found in the selected regions yet';
     } else if (state.matched case final count?) {
-      final delay = state.fastest == null ? '' : ' · ${state.fastest} ms';
       detail = zh
-          ? '${state.switched > 0 ? '已自动切换 ${state.switched} 组 · ' : ''}已匹配 $count 组$delay'
-          : '${state.switched > 0 ? '${state.switched} switched · ' : ''}$count matched$delay';
+          ? '${state.switched > 0 ? '已自动切换 ${state.switched} 组 · ' : ''}已匹配 $count 组'
+          : '${state.switched > 0 ? '${state.switched} switched · ' : ''}$count matched';
     } else {
       detail = active
-          ? (zh ? '连接后检测节点，异常时切换' : 'Checks nodes and switches when the active node degrades')
-          : (zh ? '优先保留所选地区的可用节点' : 'Keep a working node in the selected region');
+          ? (zh ? '连接后自动巡检，异常时切线' : 'Monitors selected regions and fails over automatically')
+          : (zh ? '支持单选或多选，优先保留可用地区节点' : 'Choose one or more regions to keep working nodes');
     }
     final noMotion = MediaQuery.disableAnimationsOf(context);
     return RelaySurface(
       padding: EdgeInsets.zero,
       active: state.testing || state.switched > 0,
+      accentColor: state.testing ? relayCyan : (state.switched > 0 ? relayEmerald : null),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ListTile(
-            leading: state.regions.length == 1
-                ? Text(flagOf(state.regions.single), style: const TextStyle(fontSize: 23))
-                : const RelayGlyph(Icons.radar_rounded),
-            title: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Semantics(
-                  liveRegion: state.testing || state.switched > 0,
-                  child: AnimatedSwitcher(
-                    duration: noMotion ? Duration.zero : const Duration(milliseconds: 240),
-                    layoutBuilder: (current, _) => current ?? const SizedBox.shrink(),
-                    child: Text(detail, key: ValueKey(detail)),
-                  ),
-                ),
-                if (state.node case final node?)
-                  Text(
-                    node,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.primary),
-                  ),
-              ],
-            ),
-            trailing: const Icon(Icons.keyboard_arrow_down_rounded),
+          InkWell(
             onTap: () => _showRegions(context, ref, zh),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  if (state.regions.length == 1)
+                    Container(
+                      width: 42,
+                      height: 42,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(13),
+                        color: theme.colorScheme.primaryContainer.withValues(alpha: .55),
+                        border: Border.all(color: theme.colorScheme.primary.withValues(alpha: .24)),
+                      ),
+                      child: Text(flagOf(state.regions.single), style: const TextStyle(fontSize: 22)),
+                    )
+                  else
+                    RelayGlyph(Icons.public_rounded, active: active, accentColor: active ? relayCyan : null),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                            if (state.fastest case final ms?) ...[
+                              const SizedBox(width: 8),
+                              RelayStatusPill(
+                                label: '$ms ms',
+                                color: ms <= 180 ? relayEmerald : relayAmber,
+                                compact: true,
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Semantics(
+                          liveRegion: state.testing || state.switched > 0,
+                          child: AnimatedSwitcher(
+                            duration: noMotion ? Duration.zero : const Duration(milliseconds: 240),
+                            layoutBuilder: (current, _) => current ?? const SizedBox.shrink(),
+                            child: Text(
+                              detail,
+                              key: ValueKey(detail),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                            ),
+                          ),
+                        ),
+                        if (state.node case final node?)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              node,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: theme.colorScheme.primary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const Icon(Icons.chevron_right_rounded),
+                ],
+              ),
+            ),
           ),
-          if (active) RelayScan(active: state.testing),
+          if (active) RelayScan(active: state.testing, accentColor: state.testing ? relayCyan : null),
         ],
       ),
     );
@@ -106,99 +178,174 @@ class RegionPanel extends ConsumerWidget {
     final manual = ref.read(activeProfileProvider).valueOrNull?.keepTags.isNotEmpty ?? false;
     final profileProvider = profileRegionsProvider(profileId);
     ref.invalidate(profileProvider);
-    final selected = await showModalBottomSheet<String>(
+    final selected = await showRelayModalSheet<List<String>>(
       context: context,
-      useRootNavigator: true,
-      useSafeArea: true,
-      sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
-          ? AnimationStyle.noAnimation
-          : const AnimationStyle(duration: Duration(milliseconds: 340), reverseDuration: Duration(milliseconds: 220)),
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      constraints: const BoxConstraints(maxWidth: 520),
-      builder: (context) => Consumer(
-        builder: (context, sheetRef, _) {
-          final counts = sheetRef.watch(profileProvider).valueOrNull ?? {};
-          final known = counts.keys.toList()..sort((a, b) => counts[b]!.compareTo(counts[a]!));
-          final regions = <String>{...current, ...known, ..._common};
-          return SafeArea(
-            top: false,
-            minimum: const EdgeInsets.fromLTRB(12, 14, 12, 12),
-            child: RelaySurface(
-              padding: const EdgeInsets.only(top: 10, bottom: 8),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .70),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 34,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.outlineVariant,
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
-                    ListTile(
-                      title: Text(
-                        zh ? '选择地区' : 'Choose region',
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: Text(
-                        manual
-                            ? (zh ? '选择地区后改为按地区自动选节点' : 'Choosing a region replaces the manual node list')
-                            : (zh
-                                  ? '与节点页同步 · 当前节点持续高延迟或不可用时才自动切换'
-                                  : 'Synced with Nodes. Switches when the current node stays slow or unreachable.'),
-                      ),
-                      trailing: IconButton(
-                        tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                        onPressed: () => Navigator.pop(context),
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                    ),
-                    Flexible(
-                      child: ListView(
-                        shrinkWrap: true,
-                        padding: EdgeInsets.zero,
-                        children: [
-                          for (final code in regions)
-                            ListTile(
-                              leading: Text(flagOf(code), style: const TextStyle(fontSize: 23)),
-                              title: Text(_name(code, zh)),
-                              trailing: current.contains(code)
-                                  ? const Icon(Icons.check_circle_rounded)
-                                  : switch (counts[code]) {
-                                      final int count => Text(zh ? '$count 个节点' : '$count nodes'),
-                                      null => null,
-                                    },
-                              onTap: () => Navigator.pop(context, code),
-                            ),
-                          if (current.isNotEmpty)
-                            ListTile(
-                              leading: const Icon(Icons.clear_rounded),
-                              title: Text(zh ? '取消地区限制' : 'Clear region preference'),
-                              subtitle: Text(zh ? '恢复从所有地区选节点' : 'Allow nodes from all regions'),
-                              onTap: () => Navigator.pop(context, ''),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
+      maxWidth: 520,
+      maxHeightFactor: .76,
+      contentPadding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+      builder: (context) => _RegionPickerSheet(
+        profileProvider: profileProvider,
+        initial: current,
+        manual: manual,
+        zh: zh,
       ),
     );
     if (!context.mounted || selected == null) return;
     final routing = ref.read(regionRoutingProvider.notifier);
-    final saved = selected.isEmpty ? await routing.clear(profileId) : await routing.choose(profileId, selected);
+    final saved = selected.isEmpty ? await routing.clear(profileId) : await routing.chooseMany(profileId, selected);
     if (!saved && context.mounted) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(zh ? '未能保存地区设置，请重试。' : 'Could not save the region. Try again.')));
     }
+  }
+}
+
+class _RegionPickerSheet extends ConsumerStatefulWidget {
+  const _RegionPickerSheet({
+    required this.profileProvider,
+    required this.initial,
+    required this.manual,
+    required this.zh,
+  });
+
+  final AutoDisposeFutureProvider<Map<String, int>> profileProvider;
+  final List<String> initial;
+  final bool manual;
+  final bool zh;
+
+  @override
+  ConsumerState<_RegionPickerSheet> createState() => _RegionPickerSheetState();
+}
+
+class _RegionPickerSheetState extends ConsumerState<_RegionPickerSheet> {
+  late final List<String> _picked = [...widget.initial];
+
+  void _toggle(String code) {
+    setState(() {
+      if (_picked.contains(code)) {
+        _picked.remove(code);
+      } else {
+        _picked.add(code);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final zh = widget.zh;
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final counts = ref.watch(widget.profileProvider).valueOrNull ?? {};
+    final known = counts.keys.toList()..sort((a, b) => counts[b]!.compareTo(counts[a]!));
+    final regions = <String>{..._picked, ...known, ..._common};
+    final changed =
+        _picked.length != widget.initial.length ||
+        !_picked.every(widget.initial.contains);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        RelaySectionTitle(
+          icon: Icons.public_rounded,
+          title: zh ? '选择偏好地区' : 'Choose preferred regions',
+          detail: widget.manual
+              ? (zh ? '保存后改为按地区自动选节点' : 'Saving replaces the manual node list')
+              : (zh
+                    ? '支持多选并与节点页同步 · 持续异常时自动切线'
+                    : 'Multi-select, synced with Nodes. Switches if active node degrades.'),
+          accentColor: relayCyan,
+          action: IconButton(
+            tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+            onPressed: () => Navigator.pop(context),
+            icon: const Icon(Icons.close_rounded),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Flexible(
+          child: ListView.separated(
+            shrinkWrap: true,
+            padding: const EdgeInsets.only(bottom: 8),
+            itemCount: regions.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 6),
+            itemBuilder: (context, index) {
+              final code = regions.elementAt(index);
+              final isSelected = _picked.contains(code);
+              final count = counts[code];
+              return Material(
+                color: isSelected
+                    ? s.primary.withValues(alpha: theme.brightness == Brightness.dark ? .22 : .12)
+                    : s.surfaceContainerLow.withValues(alpha: .7),
+                borderRadius: BorderRadius.circular(14),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => _toggle(code),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: isSelected ? s.primary.withValues(alpha: .65) : s.outlineVariant.withValues(alpha: .55),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Text(flagOf(code), style: const TextStyle(fontSize: 22)),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            _name(code, zh),
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (count != null) ...[
+                          RelayStatusPill(
+                            label: zh ? '$count 节点' : '$count',
+                            color: isSelected ? s.primary : s.onSurfaceVariant,
+                            compact: true,
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Icon(
+                          isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                          color: isSelected ? s.primary : s.onSurfaceVariant,
+                          size: 22,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            if (_picked.isNotEmpty || widget.initial.isNotEmpty) ...[
+              OutlinedButton.icon(
+                icon: const Icon(Icons.clear_all_rounded, size: 18),
+                label: Text(zh ? '不限地区' : 'All regions'),
+                onPressed: () => Navigator.pop(context, const <String>[]),
+              ),
+              const SizedBox(width: 10),
+            ],
+            Expanded(
+              child: FilledButton.icon(
+                icon: const Icon(Icons.check_rounded, size: 18),
+                label: Text(
+                  _picked.isEmpty
+                      ? (zh ? '恢复不限地区' : 'Allow all regions')
+                      : (zh ? '应用 (${_picked.length} 个地区)' : 'Apply (${_picked.length})'),
+                ),
+                onPressed: changed ? () => Navigator.pop(context, List<String>.unmodifiable(_picked)) : () => Navigator.pop(context),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 }

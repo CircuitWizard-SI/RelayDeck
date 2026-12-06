@@ -154,6 +154,7 @@ class ConnectionButton extends HookConsumerWidget {
         title: button.label,
         connected: look == _Look.connected && !degraded,
         transitioning: status.valueOrNull?.isSwitching == true || look == _Look.waiting,
+        degraded: look == _Look.failed || look == _Look.noProxies || (look == _Look.connected && degraded),
         reduceMotion: button.reduceFlow,
         onPressed: onTap,
         onErrorDetails: button.onErrorDetails,

@@ -207,16 +207,12 @@ class ProxyTile extends HookConsumerWidget with PresLogger {
     );
     return _Quiet(
       quiet: quiet,
-      child: AnimatedContainer(
-        duration: quiet || MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 320),
-        curve: Curves.easeOutCubic,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: selected
-              ? [BoxShadow(color: theme.colorScheme.primary.withValues(alpha: .22), blurRadius: 13)]
-              : [],
-        ),
-        child: RelaySurface(active: selected, padding: EdgeInsets.zero, child: tile),
+      child: RelaySurface(
+        active: selected,
+        accentColor: selected ? relayCyan : null,
+        borderRadius: 18,
+        padding: EdgeInsets.zero,
+        child: tile,
       ),
     );
   }

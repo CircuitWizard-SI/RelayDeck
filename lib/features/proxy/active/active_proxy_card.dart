@@ -16,6 +16,7 @@ import 'package:hiddify/features/chain/model/chain_enum.dart';
 import 'package:hiddify/features/chain/overview/chain_mode_icon.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/home/widget/relay_surface.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/proxy/active/ip_widget.dart';
 import 'package:hiddify/features/proxy/model/proxy_entity.dart';
@@ -28,7 +29,9 @@ import 'package:hiddify/utils/custom_loggers.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 class ActiveProxyFooter extends HookConsumerWidget with InfraLogger {
-  const ActiveProxyFooter({super.key});
+  const ActiveProxyFooter({super.key, this.relayStyle = false});
+
+  final bool relayStyle;
 
   /// Same window as ConnectionButton's held connected look: a brief Disconnected
   /// blip on resume must not collapse this footer or the connect button jumps.
@@ -79,6 +82,17 @@ class ActiveProxyFooter extends HookConsumerWidget with InfraLogger {
 
     if (card == null) {
       return const SizedBox.shrink();
+    }
+    if (relayStyle) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: RelaySurface(
+          padding: EdgeInsets.zero,
+          active: card.serverStatus == StepStatus.connected,
+          accentColor: card.serverStatus == StepStatus.connected ? relayEmerald : null,
+          child: _Steps(card),
+        ),
+      );
     }
     return Card(margin: const EdgeInsets.all(16), clipBehavior: Clip.antiAlias, child: _Steps(card));
   }

@@ -79,36 +79,47 @@ class ProfileTile extends HookConsumerWidget {
         remote != null &&
         ((remote.webPageUrl?.isNotEmpty ?? false) || (remote.supportUrl?.isNotEmpty ?? false));
 
-    final card = Card(
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        side: profile.active ? BorderSide(color: theme.colorScheme.outline) : BorderSide.none,
-        borderRadius: showLinks ? ProfileTileConst.topOnlyBorderRadius : ProfileTileConst.cardBorderRadius,
-      ),
-      color: profile.active ? theme.colorScheme.primaryContainer : theme.colorScheme.surfaceContainerLow,
-      elevation: profile.active ? 4 : 2,
-      child: IntrinsicHeight(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (showActionButton) ...[
-                SizedBox(
-                  width: 48,
-                  child: Semantics(
-                    sortKey: const OrdinalSortKey(1),
-                    child: ProfileActionButton(profile, !isMain, squareBottom: showLinks),
-                  ),
+    final innerRow = IntrinsicHeight(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 54),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (showActionButton) ...[
+              SizedBox(
+                width: 48,
+                child: Semantics(
+                  sortKey: const OrdinalSortKey(1),
+                  child: ProfileActionButton(profile, !isMain, squareBottom: showLinks),
                 ),
-                if (profile.active) VerticalDivider(width: 1, color: theme.colorScheme.outline) else const Gap(1),
-              ],
-              Expanded(child: _body(context, t, theme, subInfo, showActionButton, handleTap, showLinks)),
+              ),
+              if (profile.active)
+                VerticalDivider(width: 1, color: theme.colorScheme.outlineVariant.withValues(alpha: .7))
+              else
+                const Gap(1),
             ],
-          ),
+            Expanded(child: _body(context, t, theme, subInfo, showActionButton, handleTap, showLinks)),
+          ],
         ),
       ),
     );
+
+    final Widget card = isMain && !showLinks
+        ? RelaySurface(
+            padding: EdgeInsets.zero,
+            active: profile.active,
+            child: innerRow,
+          )
+        : Card(
+            margin: EdgeInsets.zero,
+            shape: RoundedRectangleBorder(
+              side: profile.active ? BorderSide(color: theme.colorScheme.outline) : BorderSide.none,
+              borderRadius: showLinks ? ProfileTileConst.topOnlyBorderRadius : ProfileTileConst.cardBorderRadius,
+            ),
+            color: profile.active ? theme.colorScheme.primaryContainer : theme.colorScheme.surfaceContainerLow,
+            elevation: profile.active ? 4 : 2,
+            child: innerRow,
+          );
 
     return Padding(
       padding: margin,

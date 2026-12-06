@@ -11,42 +11,39 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 class LocalProxyHint extends ConsumerWidget {
   const LocalProxyHint({super.key});
 
-  static const _radius = BorderRadius.only(topLeft: Radius.circular(13), topRight: Radius.circular(13));
+  static const _radius = BorderRadius.all(Radius.circular(999));
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (ref.watch(ConfigOptions.serviceMode) != ServiceMode.proxy) return const SizedBox.shrink();
     final t = ref.watch(translationsProvider).requireValue;
     final colors = Theme.of(context).colorScheme;
-    return Padding(
-      // apart from the quick settings tab beside it
-      padding: const EdgeInsetsDirectional.only(end: 6),
-      child: Tooltip(
-        message: t.dialogs.localProxy.hint,
-        child: Material(
-          color: Color.alphaBlend(colors.error.withValues(alpha: .16), colors.surface),
+    return Tooltip(
+      message: t.dialogs.localProxy.hint,
+      child: Material(
+        color: Color.alphaBlend(colors.error.withValues(alpha: .14), colors.surface),
+        shape: StadiumBorder(side: BorderSide(color: colors.error.withValues(alpha: .35))),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
           borderRadius: _radius,
-          child: InkWell(
-            borderRadius: _radius,
-            onTap: () => ref.read(dialogNotifierProvider.notifier).showLocalProxy(),
-            child: Container(
-              height: 26,
-              padding: const EdgeInsetsDirectional.only(start: 9, end: 11),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.back_hand_outlined, size: 13, color: colors.error),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      t.dialogs.localProxy.manual,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(color: colors.error),
-                    ),
+          onTap: () => ref.read(dialogNotifierProvider.notifier).showLocalProxy(),
+          child: Container(
+            height: 30,
+            padding: const EdgeInsetsDirectional.only(start: 11, end: 13),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.back_hand_outlined, size: 13, color: colors.error),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    t.dialogs.localProxy.manual,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(color: colors.error),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
