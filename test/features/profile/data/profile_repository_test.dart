@@ -18,10 +18,14 @@ import 'package:hiddify/hiddifycore/hiddify_core_service.dart';
 
 /// Writes the temp file inside the task, like the real download does.
 class _FakeParser implements ProfileParser {
-  TaskEither<ProfileFailure, ProfileEntriesCompanion> _download(String tempFilePath) => TaskEither(() async {
-    await File(tempFilePath).writeAsString('{}');
-    return right(const ProfileEntriesCompanion());
-  });
+  final seenUserAgents = <String?>[];
+
+  TaskEither<ProfileFailure, ProfileEntriesCompanion> _download(String tempFilePath, String? userAgent) =>
+      TaskEither(() async {
+        seenUserAgents.add(userAgent);
+        await File(tempFilePath).writeAsString('{}');
+        return right(const ProfileEntriesCompanion());
+      });
 
   @override
   TaskEither<ProfileFailure, ProfileEntriesCompanion> addRemote({
@@ -31,7 +35,8 @@ class _FakeParser implements ProfileParser {
     required UserOverride? userOverride,
     CancelToken? cancelToken,
     DownloadRetryCallback? onRetry,
-  }) => _download(tempFilePath);
+    String? userAgent,
+  }) => _download(tempFilePath, userAgent);
 
   @override
   TaskEither<ProfileFailure, ProfileEntriesCompanion> updateRemote({
@@ -39,7 +44,8 @@ class _FakeParser implements ProfileParser {
     required String tempFilePath,
     CancelToken? cancelToken,
     DownloadRetryCallback? onRetry,
-  }) => _download(tempFilePath);
+    String? userAgent,
+  }) => _download(tempFilePath, userAgent);
 
   @override
   Either<ProfileFailure, ProfileEntriesCompanion> offlineUpdate({
@@ -92,23 +98,38 @@ class _UnusedOptions implements ConfigOptionRepository {
 
 /// Stands in for the core check: it records whether the temp file still exists when the config is validated.
 class _Repo extends ProfileRepositoryImpl {
-  _Repo(ProfileDataSource dataSource, ProfilePathResolver paths, {this.valid = true})
-    : super(
-        profileDataSource: dataSource,
-        profilePathResolver: paths,
-        singbox: _UnusedCore(),
-        configOptionRepository: _UnusedOptions(),
-        profileParser: _FakeParser(),
-      );
+  factory _Repo(
+    ProfileDataSource dataSource,
+    ProfilePathResolver paths, {
+    bool valid = true,
+    String? acceptUserAgent,
+  }) => _Repo._(dataSource, paths, _FakeParser(), valid: valid, acceptUserAgent: acceptUserAgent);
+
+  _Repo._(
+    ProfileDataSource dataSource,
+    ProfilePathResolver paths,
+    this.parser, {
+    this.valid = true,
+    this.acceptUserAgent,
+  }) : super(
+         profileDataSource: dataSource,
+         profilePathResolver: paths,
+         singbox: _UnusedCore(),
+         configOptionRepository: _UnusedOptions(),
+         profileParser: parser,
+       );
 
   final bool valid;
+  final String? acceptUserAgent;
+  final _FakeParser parser;
   bool? tempFileSeen;
 
   @override
   TaskEither<ProfileFailure, Unit> validateConfig(String path, String tempPath, String? profileOverride, bool debug) =>
       TaskEither(() async {
         tempFileSeen = File(tempPath).existsSync();
-        return valid ? right(unit) : left(const ProfileFailure.invalidConfig());
+        final ok = acceptUserAgent != null ? parser.seenUserAgents.lastOrNull == acceptUserAgent : valid;
+        return ok ? right(unit) : left(const ProfileFailure.invalidConfig());
       });
 }
 
@@ -152,6 +173,14 @@ void main() {
       final result = await repo.upsertRemote('https://example.com/sub').run();
       expect(result.isLeft(), true);
       expect(repo.tempFileSeen, true);
+      expect(leftTempFiles(), isEmpty);
+    });
+
+    test("upsertRemote retries with ClashMeta/v2rayN User-Agent on invalidConfig", () async {
+      final repo = _Repo(_FakeDataSource(), paths, acceptUserAgent: 'ClashMetaForAndroid/2.11.5');
+      final result = await repo.upsertRemote('https://example.com/sub').run();
+      expect(result.isRight(), true);
+      expect(repo.parser.seenUserAgents, [null, 'ClashMetaForAndroid/2.11.5']);
       expect(leftTempFiles(), isEmpty);
     });
 
