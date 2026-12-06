@@ -116,7 +116,8 @@ class ProfileParser with InfraLogger {
     required UserOverride? userOverride,
     CancelToken? cancelToken,
     DownloadRetryCallback? onRetry,
-  }) => _downloadProfile(url, tempFilePath, cancelToken, onRetry).flatMap(
+    String? userAgent,
+  }) => _downloadProfile(url, tempFilePath, cancelToken, onRetry, userAgent: userAgent).flatMap(
     (remoteHeaders) =>
         TaskEither.fromEither(
           populateHeaders(content: File(tempFilePath).readAsStringSync(), remoteHeaders: remoteHeaders),
@@ -145,7 +146,8 @@ class ProfileParser with InfraLogger {
     required String tempFilePath,
     CancelToken? cancelToken,
     DownloadRetryCallback? onRetry,
-  }) => _downloadProfile(rp.url, tempFilePath, cancelToken, onRetry).flatMap(
+    String? userAgent,
+  }) => _downloadProfile(rp.url, tempFilePath, cancelToken, onRetry, userAgent: userAgent).flatMap(
     (remoteHeaders) =>
         TaskEither.fromEither(
           populateHeaders(content: File(tempFilePath).readAsStringSync(), remoteHeaders: remoteHeaders),
@@ -182,12 +184,13 @@ class ProfileParser with InfraLogger {
     String url,
     String tempFilePath,
     CancelToken? cancelToken,
-    DownloadRetryCallback? onRetry,
-  ) => TaskEither.tryCatch(() async {
+    DownloadRetryCallback? onRetry, {
+    String? userAgent,
+  }) => TaskEither.tryCatch(() async {
     final token = cancelToken ?? CancelToken();
     for (var attempt = 1; ; attempt++) {
       try {
-        return await _downloadOnce(url, tempFilePath, token);
+        return await _downloadOnce(url, tempFilePath, token, userAgent: userAgent);
       } on ProfileDownloadFailure catch (failure) {
         if (attempt >= downloadAttempts || !failure.problem.mayPass) rethrow;
         onRetry?.call(failure, attempt + 1, downloadAttempts);
@@ -204,14 +207,20 @@ class ProfileParser with InfraLogger {
   /// retries, so a dead link fails in seconds. When both fail, the failure says why in the words of
   /// the one that tells the most (an answer from the server before a network problem), with what
   /// each one met as its detail.
-  Future<Map<String, dynamic>> _downloadOnce(String url, String tempFilePath, CancelToken token) async {
+  Future<Map<String, dynamic>> _downloadOnce(
+    String url,
+    String tempFilePath,
+    CancelToken token, {
+    String? userAgent,
+  }) async {
     final link = url.trim();
+    final effectiveUserAgent = userAgent ?? _httpClient.userAgent;
     final problems = <(DownloadProblem, int?)>[];
     final details = <String>[];
 
     if (_coreFetch case final coreFetch?) {
       try {
-        final rs = await coreFetch(link, _httpClient.userAgent, cancel: token.whenCancel.then((_) {}));
+        final rs = await coreFetch(link, effectiveUserAgent, cancel: token.whenCancel.then((_) {}));
         if (DownloadProblem.ofCore(rs) case final problem?) {
           final hasStatus = rs.error == FetchUrlError.FETCH_URL_ERROR_NONE;
           problems.add((problem, hasStatus ? rs.statusCode : null));
@@ -236,7 +245,13 @@ class ProfileParser with InfraLogger {
     }
 
     try {
-      final rs = await _httpClient.download(link, tempFilePath, cancelToken: token, retry: false);
+      final rs = await _httpClient.download(
+        link,
+        tempFilePath,
+        userAgent: effectiveUserAgent,
+        cancelToken: token,
+        retry: false,
+      );
       return _flattenHeaders(rs.headers.map);
     } on DioException catch (err) {
       if (CancelToken.isCancel(err)) throw _cancelled;

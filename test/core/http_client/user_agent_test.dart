@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/core/http_client/dio_http_client.dart';
+import 'package:hiddify/core/model/app_info_entity.dart';
+import 'package:hiddify/core/model/environment.dart';
 
 const _appAgent = 'HiddifyNext/9.9.9 (android) like ClashMeta v2ray sing-box';
 
@@ -67,5 +69,27 @@ void main() {
 
     expect(seen, [_appAgent, _appAgent]);
     expect(seen.where((agent) => agent?.startsWith('Dart') ?? true), isEmpty);
+  });
+
+  test('AppInfoEntity.userAgent advertises bundled core version rather than 0.x app version', () {
+    const info = AppInfoEntity(
+      name: 'RelayDeck',
+      version: '0.4.2',
+      buildNumber: '11',
+      release: Release.general,
+      operatingSystem: 'android',
+      operatingSystemVersion: '14',
+      environment: Environment.prod,
+    );
+
+    final ua = info.userAgent;
+    // XBoard extracts the first name/version token for protocol version gating.
+    final firstVersion = RegExp(r'([a-zA-Z0-9\-_]+)[/\s]+v?([0-9]+(?:\.[0-9]+){0,2})').firstMatch(ua)?.group(2);
+    final singBoxVersion = RegExp(r'sing-box\s+v?(\d+(?:\.\d+){0,2})', caseSensitive: false).firstMatch(ua)?.group(1);
+
+    expect(firstVersion, AppInfoEntity.compatibleCoreVersion);
+    expect(singBoxVersion, AppInfoEntity.compatibleSingBoxVersion);
+    expect(ua, contains('RelayDeck/0.4.2'));
+    expect(ua, contains('ClashMeta'));
   });
 }

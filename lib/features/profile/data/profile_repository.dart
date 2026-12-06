@@ -166,6 +166,18 @@ class ProfileRepositoryImpl with ExceptionHandler, InfraLogger implements Profil
         .handleExceptions(ProfileUnexpectedFailure.new);
   }
 
+  static const _fallbackSubscriptionUserAgents = [
+    'ClashMetaForAndroid/2.11.5',
+    'v2rayN/7.10.0',
+  ];
+
+  static bool _hasExplicitFormatFlag(String url) {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null) return false;
+    final flag = uri.queryParameters['flag'];
+    return flag != null && flag.trim().isNotEmpty;
+  }
+
   @override
   TaskEither<ProfileFailure, Unit> upsertRemote(
     String url, {
@@ -187,31 +199,36 @@ class ProfileRepositoryImpl with ExceptionHandler, InfraLogger implements Profil
         final id = profEntity?.id ?? const Uuid().v4();
         final file = _profilePathResolver.file(id);
         final tempFile = _profilePathResolver.tempFile(id);
-        final TaskEither<ProfileFailure, Unit> task;
-        if (profEntity != null && profEntity is RemoteProfileEntity) {
-          // Update
-          if (userOverride != null) {
-            profEntity = profEntity.copyWith(userOverride: userOverride);
+        final existingRemote = profEntity is RemoteProfileEntity
+            ? (userOverride != null ? profEntity.copyWith(userOverride: userOverride) : profEntity)
+            : null;
+
+        TaskEither<ProfileFailure, Unit> attemptImport({String? userAgent}) {
+          if (existingRemote != null) {
+            return _profileParser
+                .updateRemote(
+                  rp: existingRemote,
+                  tempFilePath: tempFile.path,
+                  cancelToken: cancelToken,
+                  onRetry: onRetry,
+                  userAgent: userAgent,
+                )
+                .flatMap(
+                  (entry) =>
+                      validateConfig(
+                        file.path,
+                        tempFile.path,
+                        ProfileParser.profileOverrideHelper(profile: entry),
+                        false,
+                      ).flatMap(
+                        (unit) => TaskEither.tryCatch(() async {
+                          await _profileDataSource.edit(id, entry);
+                          return unit;
+                        }, ProfileFailure.unexpected),
+                      ),
+                );
           }
-          task = _profileParser
-              .updateRemote(rp: profEntity, tempFilePath: tempFile.path, cancelToken: cancelToken, onRetry: onRetry)
-              .flatMap(
-                (profEntity) =>
-                    validateConfig(
-                      file.path,
-                      tempFile.path,
-                      ProfileParser.profileOverrideHelper(profile: profEntity),
-                      false,
-                    ).flatMap(
-                      (unit) => TaskEither.tryCatch(() async {
-                        await _profileDataSource.edit(id, profEntity);
-                        return unit;
-                      }, ProfileFailure.unexpected),
-                    ),
-              );
-        } else {
-          // Add
-          task = _profileParser
+          return _profileParser
               .addRemote(
                 id: id,
                 url: url,
@@ -219,26 +236,45 @@ class ProfileRepositoryImpl with ExceptionHandler, InfraLogger implements Profil
                 userOverride: userOverride,
                 cancelToken: cancelToken,
                 onRetry: onRetry,
+                userAgent: userAgent,
               )
               .flatMap(
-                (profEntity) =>
+                (entry) =>
                     validateConfig(
                       file.path,
                       tempFile.path,
-                      ProfileParser.profileOverrideHelper(profile: profEntity),
+                      ProfileParser.profileOverrideHelper(profile: entry),
                       false,
                     ).flatMap(
                       (unit) => TaskEither.tryCatch(() async {
-                        await _profileDataSource.insert(profEntity);
+                        await _profileDataSource.insert(entry);
                         return unit;
                       }, ProfileFailure.unexpected),
                     ),
               );
         }
+
         // The task is lazy: run it inside the try, so finally runs after it, not before.
         return TaskEither(() async {
           try {
-            return await task.run();
+            final primary = await attemptImport().run();
+            if (primary.isRight()) return primary;
+            final failure = primary.getLeft().toNullable();
+            if (failure is! ProfileInvalidConfigFailure ||
+                cancelToken?.isCancelled == true ||
+                _hasExplicitFormatFlag(url)) {
+              return primary;
+            }
+            for (final fallbackUa in _fallbackSubscriptionUserAgents) {
+              if (cancelToken?.isCancelled == true) {
+                return left(const ProfileFailure.cancelByUser('HTTP request for getting profile content canceled by user.'));
+              }
+              loggy.info('primary subscription config invalid, retrying with fallback User-Agent: $fallbackUa');
+              if (tempFile.existsSync()) tempFile.deleteSync();
+              final fallback = await attemptImport(userAgent: fallbackUa).run();
+              if (fallback.isRight()) return fallback;
+            }
+            return primary;
           } finally {
             if (tempFile.existsSync()) tempFile.deleteSync();
           }

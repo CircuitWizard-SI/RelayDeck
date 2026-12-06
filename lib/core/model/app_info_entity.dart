@@ -17,7 +17,14 @@ class AppInfoEntity with _$AppInfoEntity {
     required Environment environment,
   }) = _AppInfoEntity;
 
-  String get userAgent => "HiddifyNext/$version ($operatingSystem) like ClashMeta v2ray sing-box";
+  /// Compatibility versions of the bundled `hiddify-core` (`sing-box` 1.13.0) reported to
+  /// subscription panels so version-gated protocols (VLESS/Reality, Hysteria2, TUIC, AnyTLS)
+  /// are never stripped because RelayDeck's own app version is 0.x.
+  static const String compatibleCoreVersion = '5.9.15';
+  static const String compatibleSingBoxVersion = '1.13.0';
+
+  String get userAgent =>
+      "HiddifyNext/$compatibleCoreVersion ($operatingSystem) RelayDeck/$version like ClashMeta v2ray sing-box $compatibleSingBoxVersion";
 
   String get presentVersion => environment == Environment.prod ? version : "$version ${environment.name}";
 
